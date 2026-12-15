@@ -1,5 +1,5 @@
 ---
-title: "Why You Can’t Reproduce Your Linear Attention Experiments Exactly"
+title: "Why Your Linear Attention Experiments Might Not Be Exactly Reproducible"
 description: "When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged."
 date: 2026-12-15
 lang: en
