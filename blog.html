@@ -1,0 +1,52 @@
+---
+layout: default
+title: Blog
+permalink: /blog/
+description: "Research notes by Yizhou Lu on scaling foundation models and the science of AI."
+---
+<header class="blog-header">
+  <h1>Blog</h1>
+  {% if site.posts.size == 0 %}
+    <p class="empty-blog">No posts yet.</p>
+  {% else %}
+    {% assign topics = site.tags | sort %}
+    {% if topics.size > 0 %}
+      <p class="topics">
+        <a href="index.html" id="all-topics">All topics</a>
+        {% for topic in topics %}
+          <a href="?tag={{ topic[0] | url_encode }}" data-topic="{{ topic[0] | escape }}">#{{ topic[0] | escape }}</a>
+        {% endfor %}
+      </p>
+    {% endif %}
+  {% endif %}
+</header>
+{% assign selected = site.posts | where: 'selected', true %}
+{% if selected.size > 0 %}
+  <section id="selected">
+    <h2>Selected Notes</h2>
+    <ul>
+      {% for post in selected %}
+        <li>
+          <a lang="{{ post.lang | default: site.lang }}" href="{{ post.url | remove_first: '/blog/' }}index.html">{{ post.title | escape }}</a>
+          <span class="note">({{ post.date | date: '%b %Y' }})</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+{% if site.posts.size > 0 %}
+  <section>
+    <h2 id="archive-title">All Posts</h2>
+    {% for post in site.posts %}
+      <article class="post-entry" data-tags="{{ post.tags | jsonify | escape }}">
+        <h3 lang="{{ post.lang | default: site.lang }}"><a href="{{ post.url | remove_first: '/blog/' }}index.html">{{ post.title | escape }}</a></h3>
+        {% assign summary = post.description | default: post.excerpt | strip_html | strip %}
+        {% if summary != empty %}
+          <p lang="{{ post.lang | default: site.lang }}">{{ summary | truncate: 180 | escape }}</p>
+        {% endif %}
+        {% include post_meta.liquid post=post archive='index.html' %}
+      </article>
+    {% endfor %}
+  </section>
+  {% if topics.size > 0 %}<script defer src="../assets/js/blog.js"></script>{% endif %}
+{% endif %}

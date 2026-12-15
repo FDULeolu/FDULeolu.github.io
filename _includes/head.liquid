@@ -1,17 +1,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ site.title | escape }} · Fudan University</title>
-<meta name="description" content="{{ site.description | escape }}">
+{% assign description = page.description | default: site.description %}
+{% capture title %}{% if page.layout == 'about' %}{{ site.title }} · Fudan University{% else %}{{ page.title }} · {{ site.title }}{% endif %}{% endcapture %}
+<title>{{ title | escape }}</title>
+<meta name="description" content="{{ description | escape }}">
 <meta name="author" content="{{ site.title | escape }}">
 <link rel="canonical" href="{{ page.url | absolute_url }}">
-<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/site.css">
-<meta property="og:type" content="profile">
-<meta property="og:title" content="{{ site.title | escape }}">
-<meta property="og:description" content="{{ site.description | escape }}">
+<link rel="icon" href="{{ root }}assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{ root }}assets/css/site.css">
+<meta property="og:type" content="{% if page.layout == 'post' %}article{% elsif page.layout == 'about' %}profile{% else %}website{% endif %}">
+<meta property="og:title" content="{{ title | escape }}">
+<meta property="og:description" content="{{ description | escape }}">
 <meta property="og:url" content="{{ page.url | absolute_url }}">
-<meta property="og:image" content="{{ page.profile.image | prepend: '/assets/img/' | absolute_url }}">
+<meta property="og:image" content="{{ page.profile.image | default: 'personal_image.png' | prepend: '/assets/img/' | absolute_url }}">
 <meta name="twitter:card" content="summary">
+{% if page.layout == 'post' %}
+<meta property="article:published_time" content="{{ page.date | date_to_xmlschema }}">
+{% if page.math %}<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script>{% endif %}
+{% elsif page.layout == 'about' %}
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -25,3 +31,4 @@
   "sameAs": [{{ site.scholar | jsonify }}, {{ site.github_url | jsonify }}]
 }
 </script>
+{% endif %}

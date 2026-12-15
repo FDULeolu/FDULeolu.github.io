@@ -1,3 +1,6 @@
+{%- comment -%}All pages use directory permalinks. Explicit index files also work offline.{%- endcomment -%}
+{%- assign segments = page.url | split: '/' -%}
+{%- capture root -%}{% for segment in segments offset:1 %}../{% endfor %}{%- endcapture -%}
 <!doctype html>
 <html lang="{{ page.lang | default: site.lang | default: 'en' }}">
   <head>
@@ -5,12 +8,12 @@
   </head>
   <body id="top">
     {% include header.liquid %}
-    <main class="container site-main" id="about">
+    <main class="container site-main"{% if page.layout == "about" %} id="about"{% endif %}>
       {{ content }}
     </main>
     {% include footer.liquid %}
     {% if site.goatcounter %}
-      <script defer src="assets/js/visits.js"></script>
+      <script defer src="{{ root }}assets/js/visits.js"></script>
     {% endif %}
   </body>
 </html>

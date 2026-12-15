@@ -40,7 +40,7 @@ nav {
 }
 nav a { color: var(--ink); }
 nav a, .about-links a, .venue a, footer a { text-decoration: none; }
-nav a:hover, .about-links a:hover, .venue a:hover, footer a:hover,
+nav a[aria-current], nav a:hover, .about-links a:hover, .venue a:hover, footer a:hover,
 body:not(:has(main :target)) nav a[href="#about"],
 body:has(#news:target) nav a[href="#news"],
 body:has(#publications:target) nav a[href="#publications"],
@@ -79,13 +79,13 @@ ul li { padding-left: .12rem; margin: .25rem 0; }
 ul li::marker { color: var(--link); }
 .minimal-list-table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; vertical-align: baseline; padding: .28rem 0; }
-th, .period, .note, footer {
+th, .note, footer {
   font-weight: normal;
   font-size: .91rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-th { width: 6.25rem; white-space: nowrap; }
+.minimal-list-table th { width: 6.25rem; white-space: nowrap; }
 summary { cursor: pointer; width: fit-content; font-size: .94rem; padding: .45rem 0; }
 .publications { list-style: none; padding: 0; margin: 1.1rem 0 .8rem; }
 .publications li + li { margin-top: 1.55rem; }
@@ -104,6 +104,50 @@ footer {
   border-top: 1px solid var(--rule);
 }
 
+/* Blog archive, recent writing and long-form notes */
+.empty-blog { color: var(--muted); margin-top: 1rem; }
+body:has(.empty-blog) { min-height: 100svh; display: flex; flex-direction: column; }
+body:has(.empty-blog) main { flex: 1; }
+#latest-posts h2 a { color: inherit; text-decoration: none; }
+#latest-posts h2 a:hover { color: var(--link); text-decoration: underline; }
+.latest-posts { list-style: none; padding: 0; margin-bottom: .5rem; }
+.latest-posts li { display: grid; grid-template-columns: 6.25rem 1fr; padding: 0; align-items: baseline; }
+.latest-posts time, .post-meta, .topics {
+  color: var(--muted);
+  font-size: .91rem;
+  font-variant-numeric: tabular-nums;
+}
+.topics, .post-meta { margin: .6rem 0 0; }
+.topics a, .post-meta a { display: inline-block; margin-right: .5rem; text-decoration: none; }
+.topics a:hover, .post-meta a:hover, .topics [aria-current] { text-decoration: underline; }
+.topics [aria-current] { color: var(--ink); }
+.post-entry { padding: .6rem 0 1.25rem; }
+.post-entry + .post-entry { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.post-entry h3 { margin: 0; font-size: 1.15rem; line-height: 1.55; }
+.post-entry h3 a { text-decoration: none; }
+.post-entry h3 a:hover { text-decoration: underline; }
+.post-entry p { margin: .4rem 0 0; }
+.blog-article header { margin-bottom: 1.75rem; }
+.blog-article:lang(zh) { line-height: 1.9; }
+.prose img, .prose video { max-width: 100%; height: auto; }
+.prose blockquote {
+  margin: 1.3rem 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+}
+.prose code { font: .88em/1.6 ui-monospace, monospace; }
+.prose pre, .prose table, .prose mjx-container[display="true"] {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.prose pre { padding: 1rem; background: #f5f7f9; }
+.prose table { border-collapse: collapse; }
+.prose th, .prose td { padding: .4rem .7rem; border: 1px solid var(--rule); }
+.post-links { display: grid; gap: .5rem; margin-top: 2.25rem; font-size: .96rem; }
+.post-links a { justify-self: start; }
+
 @media (max-width: 36rem) {
   body { font-size: 1rem; line-height: 1.62; }
   .container { width: calc(100% - 2.5rem); }
@@ -116,7 +160,11 @@ footer {
   .profile { width: 31%; margin-bottom: .3rem; }
   .float-right { margin-left: 1rem; }
   .float-left { margin-right: 1rem; }
-  th { width: 5.25rem; font-size: .85rem; }
+  .minimal-list-table th { width: 5.25rem; font-size: .85rem; }
+}
+@media (max-width: 24rem) {
+  nav { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .latest-posts li { grid-template-columns: 1fr; margin-bottom: .75rem; }
 }
 @media (max-width: 23rem) {
   .masthead { width: calc(100% - 1.5rem); }

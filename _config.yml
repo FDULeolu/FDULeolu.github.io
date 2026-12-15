@@ -2,13 +2,22 @@ title: Yizhou Lu
 lang: en
 url: https://fduleolu.github.io
 baseurl: ""
-description: Yizhou Lu is a statistics undergraduate at Fudan University studying adaptive computation, reinforcement learning and conformal prediction.
+description: Yizhou Lu is a statistics undergraduate at Fudan University and an incoming PhD student at the College of AI, Tsinghua University. Research interests include adaptive computation, reinforcement learning and conformal prediction.
 email: yizhoulu1112@gmail.com
 scholar: https://scholar.google.com/citations?hl=zh-CN&user=KKpXYUQAAAAJ
 github_url: https://github.com/FDULeolu
 # cv: assets/cv/YizhouLu_CV.pdf
 goatcounter: https://yizhou.goatcounter.com
+permalink: /blog/:year/:slug/
+timezone: Asia/Shanghai
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: post
 exclude:
+  - blog/
   - index.html
   - README.md
   - preview.command

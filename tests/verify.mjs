@@ -22,3 +22,26 @@ for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
   }
 }
 console.log('Static export, section anchors and local assets passed.');
+
+const archive = read('blog/index.html');
+assert.match(html, /href="blog\/index.html">Blog<\/a>/);
+assert.match(archive, /<h1>Blog<\/h1>/);
+assert.equal(html.includes('id="latest-posts"'), archive.includes('class="post-entry"'));
+
+const pages = ['blog/index.html', ...Array.from(
+  archive.matchAll(/<h3[^>]*><a href="([^"]+)"/g), match => 'blog/' + match[1]
+)];
+for (const file of pages) {
+  const page = read(file);
+  const normalize = body => body.split('\n').map(line => line.trimEnd()).join('\n');
+  assert.equal(normalize(page), normalize(read('_site/' + file)), 'Outdated export ' + file);
+  assert.match(page, /aria-current="page">Blog<\/a>/);
+  for (const [, value] of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const link = new URL(value, new URL(file, root));
+    if (link.protocol !== 'file:') continue;
+    link.search = '';
+    link.hash = '';
+    assert.ok(existsSync(link), file + ' → ' + value);
+  }
+}
+console.log('Blog navigation, local links and static exports passed.');

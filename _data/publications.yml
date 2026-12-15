@@ -1,8 +1,9 @@
 - title: "Odysseus: Scaling VLMs to 100+ Turn Decision-Making in Games via Reinforcement Learning"
   authors: ["Chengshuai Shi*","Wenzhe Li*","Xinran Liang*","Yizhou Lu","Wenjia Yang","Ruirong Feng","Seth Karten","Ziran Yang","Zihan Ding","Gabriel Sarch","Danqi Chen","Karthik Narasimhan","Chi Jin"]
-  venue: arXiv preprint
+  venue: COLM 2026
   links:
-    Paper: https://arxiv.org/abs/2605.00347
+    Paper: https://proceedings.colm.cc/paper_files/paper/2026/hash/d027a5c93d484a4312cc486d399c62c1-Abstract-Conference.html
+    arXiv: https://arxiv.org/abs/2605.00347
     Website: https://odysseus-project.github.io/
 - title: "Questioning the Coverage-Length Metric in Conformal Prediction: When Shorter Intervals Are Not Better"
   authors: ["Yizhou Min*","Yizhou Lu*","Lanqi Li*","Zhen Zhang","Jiaye Teng"]

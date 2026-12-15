@@ -1,0 +1,10 @@
+{% assign words = include.post.content | strip_html | number_of_words: 'auto' %}
+{% assign minutes = words | divided_by: 240.0 | ceil | at_least: 1 %}
+<p class="post-meta">
+  <time datetime="{{ include.post.date | date_to_xmlschema }}">{{ include.post.date | date: '%Y-%m-%d' }}</time>
+  · {{ minutes }} min read
+  {% if include.post.tags.size > 0 %}· {% endif %}
+  {% for tag in include.post.tags %}
+    <a href="{{ include.archive }}?tag={{ tag | url_encode }}">#{{ tag | escape }}</a>
+  {% endfor %}
+</p>

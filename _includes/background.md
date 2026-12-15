@@ -1,16 +1,18 @@
 ## Education
 
+**College of AI, Tsinghua University**<br>
+Incoming PhD Student in Computer Science
+
 **Department of Statistics and Data Science, Fudan University**<br>
-B.Sc. in Statistics, Zhuoyan Honor Program, expected 2027.
+B.Sc. in Statistics, Zhuoyan Honor Program
 
 ## Experience
 
 {% for item in site.data.experience %}
 ### {{ item.institution }}
 
-<span class="period">{{ item.period }}</span><br>
 {{ item.role }}<br>
-{{ item.hosts }}
+{{ item.supervisors }}
 
 {% endfor %}
 
@@ -19,8 +21,9 @@ B.Sc. in Statistics, Zhuoyan Honor Program, expected 2027.
 
 ### Awards
 
-- **Zheng Zukang Scholarship**, Fudan University — 2024 – 2025 · Top 1%
-- **National Scholarship**, Fudan University — 2024 – 2025 · Top 1%
+- **National Scholarship**, Fudan University — 2026 · Top 1%
+- **Zheng Zukang Scholarship**, Fudan University — 2025 · Top 1%
+- **National Scholarship**, Fudan University — 2025 · Top 1%
 
 ### Teaching
 

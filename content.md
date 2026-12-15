@@ -13,15 +13,16 @@ announcements:
 selected_papers: true
 ---
 
-I am an undergraduate studying statistics at [Fudan University](https://www.fudan.edu.cn/en/). I work with [Chi Jin](https://sites.google.com/view/cjin/home?authuser=0) and [Chengshuai Shi](https://chengshuai-shi.github.io/) at Princeton University and with [Jingzhao Zhang](https://sites.google.com/view/jingzhao/home) at Tsinghua University. My earlier work with [Jiaye Teng](https://www.tengjiaye.com/) focused on conformal prediction.
+I am a statistics undergraduate at [Fudan University](https://www.fudan.edu.cn/en/) and an incoming PhD student at the [College of AI, Tsinghua University](https://collegeai.tsinghua.edu.cn/).
 
-I study how foundation models learn to reason. When does a model benefit from extra computation? What does reinforcement learning add to the capabilities a model acquires during pretraining? My goal is to use controlled experiments and mathematical models to predict how changes in training affect model behavior.
+I’m currently a research intern on a pretraining team, where I work on improving training stability and efficiency as we scale foundation models. I previously worked on reinforcement learning for large language models and on conformal prediction.
 
-I am looking for a **PhD position starting in Fall 2027**. If you’d like to discuss my research or potential opportunities, please [email me](mailto:{{ site.email }}).
+I study how to jointly design scaling strategies, model architectures, optimizers, and data to improve scaling efficiency. More broadly, I’m especially drawn to the science of AI. I hope to deepen my understanding of how the choices we make during training shape the capabilities of frontier models.
+
+If you’d like to discuss my research, please [email me](mailto:{{ site.email }}).
 
 ## Research Interests
 {: #research }
 
-- Adaptive computation and looped architectures for foundation models
-- Reinforcement learning for language models and multimodal agents
-- Conformal prediction, with a focus on efficiency and interpretability
+- Scaling foundation models
+- Conformal prediction (previously)

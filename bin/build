@@ -3,3 +3,12 @@ set -eu
 cd "$(dirname "$0")/.."
 bundle exec jekyll build
 sed -e 's/[[:blank:]]*$//' -e '/^$/d' _site/index.html > index.html
+
+# Export directory permalinks for the .nojekyll branch, keeping code blocks intact.
+test -f _site/blog/index.html
+for page in _site/blog/index.html _site/blog/*/*/index.html; do
+  test -f "$page" || continue
+  target=${page#_site/}
+  mkdir -p "$(dirname "$target")"
+  sed '/<pre[ >]/,/<\/pre>/!s/[[:blank:]]*$//' "$page" > "$target"
+done

@@ -1,0 +1,15 @@
+---
+layout: default
+---
+<article class="blog-article">
+  <header>
+    <h1>{{ page.title | escape }}</h1>
+    {% include post_meta.liquid post=page archive='../../index.html' %}
+  </header>
+  <div class="prose">{{ content }}</div>
+  <div class="post-links">
+    <a href="../../index.html">All posts</a>
+    {% if page.previous %}<a href="../../{{ page.previous.url | remove_first: '/blog/' }}index.html">Older · {{ page.previous.title | escape }}</a>{% endif %}
+    {% if page.next %}<a href="../../{{ page.next.url | remove_first: '/blog/' }}index.html">Newer · {{ page.next.title | escape }}</a>{% endif %}
+  </div>
+</article>
