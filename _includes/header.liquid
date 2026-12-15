@@ -1,6 +1,7 @@
 {% assign home = site.pages | where: 'layout', 'about' | first %}
 {% unless page.layout == 'about' %}{% assign home_path = root | append: 'index.html' %}{% endunless %}
 <header class="container masthead">
+  {% if page.layout == "post" %}{% include post_toc.liquid %}{% endif %}
   <nav aria-label="Main navigation">
     <a href="{{ home_path }}#about">About</a>
     <a href="{{ root }}blog/index.html"{% unless page.layout == 'about' %} aria-current="page"{% endunless %}>Blog</a>

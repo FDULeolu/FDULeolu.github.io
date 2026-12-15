@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+
+<title>Why You Can’t Reproduce Your Linear Attention Experiments Exactly · Yizhou Lu</title>
+<meta name="description" content="When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged.">
+<meta name="author" content="Yizhou Lu">
+<link rel="canonical" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+<link rel="icon" href="../../../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/site.css?v=4">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Why You Can’t Reproduce Your Linear Attention Experiments Exactly · Yizhou Lu">
+<meta property="og:description" content="When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged.">
+<meta property="og:url" content="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+<meta property="og:image" content="https://fduleolu.github.io/assets/img/personal_image.png">
+<meta name="twitter:card" content="summary">
+
+
+
+
+
+    <link rel="alternate" hreflang="en" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+    <link rel="alternate" hreflang="zh-CN" href="https://fduleolu.github.io/blog/zh/linear-attention-replay/">
+    <link rel="alternate" hreflang="x-default" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+
+
+<meta property="article:published_time" content="2026-12-15T00:00:00+08:00">
+
+
+
+  </head>
+  <body id="top">
+
+
+<header class="container masthead">
+  <details class="post-toc">
+    <summary id="toc-label">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M1.5 3h.5m3 0h9M1.5 8h.5m3 0h9M1.5 13h.5m3 0h9"/>
+      </svg>
+      Contents
+    </summary>
+    <div role="navigation" aria-labelledby="toc-label">
+      <ul><li class="toc-level-2"><a href="#the-loss-spike-that-disappeared">The Loss Spike That Disappeared</a></li><li class="toc-level-2"><a href="#why-does-this-lead-to-different-gradients-in-the-backward-pass">Why Does This Lead to Different Gradients in the Backward Pass?</a></li><li class="toc-level-2"><a href="#how-can-we-fix-this-and-design-a-deterministic-kernel-launch-policy-for-l2norm">How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?</a></li><li class="toc-level-2"><a href="#verifying-the-fix-and-measuring-its-impact-on-performance">Verifying the Fix and Measuring Its Impact on Performance</a></li><li class="toc-level-3"><a href="#determinism">Determinism</a></li><li class="toc-level-3"><a href="#numerical-accuracy">Numerical Accuracy</a></li><li class="toc-level-3"><a href="#performance">Performance</a></li><li class="toc-level-2"><a href="#summary">Summary</a></li></ul>
+    </div>
+  </details>
+  <script defer src="../../../assets/js/post-toc.js"></script>
+  <nav aria-label="Main navigation">
+    <a href="../../../index.html#about">About</a>
+    <a href="../../../blog/index.html" aria-current="page">Blog</a>
+    <a href="../../../index.html#news">News</a>
+    <a href="../../../index.html#publications">Publications</a>
+    <a href="../../../index.html#experience">Experience</a>
+    <a href="../../../index.html#honors-service">Honors</a>
+  </nav>
+</header>
+
+    <main class="container site-main">
+      <article class="blog-article">
+  <header>
+    <h1>Why You Can’t Reproduce Your Linear Attention Experiments Exactly</h1>
+
+
+<p class="post-meta">
+  <time datetime="2026-12-15T00:00:00+08:00">2026-12-15</time>
+  · 9 min read
+
+  <span class="language-link"> · <a lang="zh-CN" hreflang="zh-CN" href="../../../blog/zh/linear-attention-replay/index.html">中文版</a></span>
+  ·
+
+    <a href="../../index.html?tag=pretrain">#pretrain</a>
+
+    <a href="../../index.html?tag=linear-attention">#linear-attention</a>
+
+    <a href="../../index.html?tag=infra">#infra</a>
+
+    <a href="../../index.html?tag=triton">#triton</a>
+
+</p>
+
+  </header>
+  <div class="prose"><blockquote>
+  <p><strong>TL;DR</strong><br />
+When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged. These discrepancies ultimately affected whether we could reproduce a spike in the model’s loss. We traced the problem layer by layer and found that FLA’s L2Norm operator still used Triton autotuning in deterministic mode. Different kernel configurations can change the order of floating-point reductions. We reproduced and fixed the issue. In our tests, the forward and backward passes of L2Norm produced bitwise-identical results across runs, with performance largely unchanged.</p>
+</blockquote>
+
+<h2 id="the-loss-spike-that-disappeared">The Loss Spike That Disappeared</h2>
+
+<p>We were investigating a loss spike during a pretraining run that used linear attention. To see exactly what happened at the spike, we kept the training codebase, model, optimizer state, RNG state, and other settings unchanged and replayed the same data in the original order. The loss spike no longer appeared at the same point. To pinpoint where the discrepancy arose, we compared the two training trajectories, following the forward and backward passes to find the first numerical difference.</p>
+
+<p>The gradients already differed before the first <code class="language-plaintext highlighter-rouge">optimizer.step()</code>. Since the per-token losses at the first step were identical in both runs, we focused on the backward pass. During the first backward pass, we observed a gradient discrepancy in the last linear attention block. We broke down the parameter gradients within that block and checked whether they matched for each component.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Parameter path</th>
+      <th>Did the gradients match?</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Output projection</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>Output gate</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>V projection</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>Other gating parameters</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td><strong>Q projection</strong></td>
+      <td>❌</td>
+    </tr>
+    <tr>
+      <td><strong>K projection</strong></td>
+      <td>❌</td>
+    </tr>
+    <tr>
+      <td><strong>Short convolutions for Q and K</strong></td>
+      <td>❌</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The gradients differed for both Q and K but matched for V. That made L2Norm, which both Q and K pass through, our prime suspect.</p>
+
+<p>We read the source code for FLA’s L2Norm and found the following decorator on the backward kernel.</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nd">@fla_cache_autotune</span><span class="p">(</span>
+    <span class="n">configs</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">triton</span><span class="p">.</span><span class="nc">Config</span><span class="p">({</span><span class="sh">"</span><span class="s">BT</span><span class="sh">"</span><span class="p">:</span> <span class="n">BT</span><span class="p">},</span> <span class="n">num_warps</span><span class="o">=</span><span class="n">num_warps</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">num_warps</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">BT</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">]</span>
+    <span class="p">],</span>
+    <span class="n">key</span><span class="o">=</span><span class="p">[</span><span class="sh">"</span><span class="s">D</span><span class="sh">"</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div></div>
+
+<p>The kernel also contains a floating-point reduction.</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">tl</span><span class="p">.</span><span class="nf">sum</span><span class="p">(</span><span class="n">b_dy</span> <span class="o">*</span> <span class="n">b_y</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+</code></pre></div></div>
+
+<p>We realized that the two training runs might have used different Triton configurations. If so, the L2Norm backward pass could produce different gradients even with identical inputs.</p>
+
+<h2 id="why-does-this-lead-to-different-gradients-in-the-backward-pass">Why Does This Lead to Different Gradients in the Backward Pass?</h2>
+
+<p>For an input row <span class="math"><i>x</i></span>, the L2Norm forward pass saves the inverse norm <span class="math"><i>r</i></span> and the normalized output <span class="math"><i>y</i></span>. Given the upstream gradient <span class="math"><i>g</i></span>, the backward pass computes</p>
+
+<div class="equation" role="math"><span><i>dx</i> = <i>r</i> (<i>g</i> − <i>y</i> <span class="sigma">∑</span><sub>i</sub> <i>g</i><sub>i</sub> <i>y</i><sub>i</sub>).</span></div>
+
+<p>Here, <span class="math"><span class="sigma">∑</span><sub>i</sub> <i>g</i><sub>i</sub> <i>y</i><sub>i</sub></span> is an FP32 reduction across the columns of a single row. The problem is that <strong>the Triton configuration determines the order of additions in this reduction, and floating-point addition is not associative.</strong></p>
+
+<p>Why would the order of additions within a row change? Nominally, <code class="language-plaintext highlighter-rouge">BT</code> just specifies how many rows to process at once, but it changes how the compiler assigns data to each thread (lane). We compiled two configurations offline for SM90 using Triton 3.6.0. For an FP32 row of width 64, <code class="language-plaintext highlighter-rouge">BT=8</code> assigns 2 elements to each of 32 lanes, while <code class="language-plaintext highlighter-rouge">BT=128</code> assigns 4 elements to each of 16 lanes. Each lane first adds up its own elements, then exchanges partial sums with other lanes. Changing the assignment changes the order of additions. Because floating-point addition is not associative, the results diverged at this step. The errors then accumulated during backpropagation, affecting the entire training trajectory.</p>
+
+<p>Why would the two runs use different configurations? Autotuning benchmarks a predefined set of configurations and picks the fastest one. Even on the same GPU, differences in runtime conditions and timing noise can cause the measurements to fluctuate between independent runs. When several candidates are close in performance, small fluctuations can change their ranking and lead to different choices across runs. We inspected the timing cache generated by Triton autotuning and found that the measurements varied across four runs on the same GPU.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Configuration</th>
+      <th>Run 1</th>
+      <th>Run 2</th>
+      <th>Run 3</th>
+      <th>Run 4</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>BT=16, W=8</td>
+      <td><strong>5.984</strong></td>
+      <td><strong>5.952</strong></td>
+      <td>6.144</td>
+      <td>6.176</td>
+    </tr>
+    <tr>
+      <td>BT=8, W=8</td>
+      <td>6.144</td>
+      <td>5.984</td>
+      <td>6.080</td>
+      <td><strong>5.984</strong></td>
+    </tr>
+    <tr>
+      <td>BT=16, W=16</td>
+      <td>6.016</td>
+      <td>6.144</td>
+      <td><strong>6.016</strong></td>
+      <td>6.016</td>
+    </tr>
+  </tbody>
+</table>
+
+<blockquote>
+  <p><em>Kernel latency (μs) for different configurations across four runs on the same GPU</em></p>
+</blockquote>
+
+<p>With autotuning enabled, the backward pass can therefore produce different results even when we hold every setting fixed. Why does this still happen in deterministic mode? When Megatron passes <code class="language-plaintext highlighter-rouge">--deterministic-mode</code>, PyTorch stores the setting as global state. PyTorch uses this state to control operators that support deterministic mode. Third-party custom operators can also query it via <code class="language-plaintext highlighter-rouge">torch.are_deterministic_algorithms_enabled()</code> and choose a deterministic execution path themselves. In the FLA L2Norm implementation we examined, neither the forward nor the backward kernel launch logic checked this state. Even with PyTorch’s deterministic mode enabled, Triton continued to autotune as usual, which ultimately caused the discrepancy in this backward pass. Within a single process, once the cache is warm, each call reuses the same compiled kernel. Repeated calls in a loop therefore often match every time. If a fresh process restarting from a checkpoint selects a different configuration, however, the gradients will differ at the very first step.</p>
+
+<p>We also found that this L2Norm issue extends beyond the linear attention implementation we used. Our investigation identified the following components that this L2Norm operator also directly affects.</p>
+
+<blockquote>
+  <p>We identified the components that call this L2Norm implementation through static code inspection alone. We did not run full consistency tests on them.</p>
+</blockquote>
+
+<p><strong>Group 1. Direct calls within attention operators</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Component</th>
+      <th>Normalized tensors</th>
+      <th>Trigger condition</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GatedDeltaNet</td>
+      <td>Q, K</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>GatedDeltaNet2</td>
+      <td>Q, K</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>Kimi Delta Attention</td>
+      <td>Q, K</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>DeltaNet</td>
+      <td>Q, K</td>
+      <td><code class="language-plaintext highlighter-rouge">qk_norm='l2'</code>, enabled by default</td>
+    </tr>
+    <tr>
+      <td>MomentumDeltaNet</td>
+      <td>Q, K, P</td>
+      <td><code class="language-plaintext highlighter-rouge">qk_norm='l2'</code>, enabled by default</td>
+    </tr>
+    <tr>
+      <td>GatedDeltaProduct</td>
+      <td>Q, K</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>Comba</td>
+      <td>Q, K, P</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>PrecondGatedDeltaNet</td>
+      <td>Q, K</td>
+      <td>Default chunk training path</td>
+    </tr>
+    <tr>
+      <td>PrecondKDA</td>
+      <td>Q, K</td>
+      <td>Always enabled on the chunk path</td>
+    </tr>
+    <tr>
+      <td>MesaNet</td>
+      <td>Q, K</td>
+      <td>Training and decoding paths</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Group 2. Indirect calls through other attention mechanisms</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Component</th>
+      <th>Call path</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>IsoKDN</td>
+      <td>IsoKDN → KDA → L2Norm</td>
+    </tr>
+    <tr>
+      <td>Mixture of Memories (MoM)</td>
+      <td>MoM → GatedDeltaNet → L2Norm</td>
+    </tr>
+    <tr>
+      <td>GatedSlotAttention2 (GSA2)</td>
+      <td>GSA2 → Gated Oja Rule 2 / GDN2 → L2Norm</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Group 3. Direct calls to L2Norm from Python</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Component</th>
+      <th>Normalized tensors</th>
+      <th>Trigger condition</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GatedKalmaNet</td>
+      <td>Q, K</td>
+      <td>Direct call</td>
+    </tr>
+    <tr>
+      <td>PaTH Attention</td>
+      <td>W</td>
+      <td>Direct call</td>
+    </tr>
+    <tr>
+      <td>RWKV-7</td>
+      <td>Scaled K</td>
+      <td><code class="language-plaintext highlighter-rouge">fuse_norm=True</code>, enabled by default in the model configuration</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Some open-source models may also be affected.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Model</th>
+      <th>Linear attention architecture</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Qwen3-Next</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5-MoE</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Kimi Linear</td>
+      <td>Kimi Delta Attention</td>
+    </tr>
+    <tr>
+      <td>RWKV-7</td>
+      <td>RWKV-7 Attention</td>
+    </tr>
+    <tr>
+      <td>YOCO (FLA implementation)</td>
+      <td>Gated DeltaNet self-decoder</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="how-can-we-fix-this-and-design-a-deterministic-kernel-launch-policy-for-l2norm">How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?</h2>
+
+<p>Once we understood the root cause, the fix was straightforward. We just needed to check <code class="language-plaintext highlighter-rouge">torch.are_deterministic_algorithms_enabled()</code> on every forward and backward pass. With the flag off, FLA retains its original behavior. With the flag on, FLA uses a fixed configuration. As long as the choice depends only on inputs that stay fixed across runs, we can guarantee consistent forward and backward results across runs in deterministic mode.</p>
+
+<p>Following the approach PyTorch takes for its native deterministic operators, we used a heuristic to select a configuration. Three considerations guided our choice.</p>
+
+<ol>
+  <li>Make full use of the GPU’s resources wherever possible.</li>
+  <li>Avoid excessive register pressure from overly large tiles.</li>
+  <li>Reuse as much of FLA’s existing design as possible to minimize the number of new parameters.</li>
+</ol>
+
+<p>FLA defines a set of valid combinations of <code class="language-plaintext highlighter-rouge">BT</code> and <code class="language-plaintext highlighter-rouge">num_warps</code> for L2Norm.</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">BT_LIST</span> <span class="o">=</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">]</span>
+<span class="n">NUM_WARPS</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">]</span>
+</code></pre></div></div>
+
+<p>It also provides two different kernels based on the input width D.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Input width</th>
+      <th>Kernel</th>
+      <th>How it works</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>D ≤ 512</td>
+      <td>Multi-row kernel</td>
+      <td>Processes multiple rows at a time</td>
+    </tr>
+    <tr>
+      <td>D &gt; 512</td>
+      <td>Single-row kernel</td>
+      <td>Processes one row at a time</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Our goal was for each tile to process roughly the same number of elements. We round the input width up to a power of 2 to obtain BD. If we hold BT fixed, the number of elements per tile grows linearly with the input width, which can put considerable pressure on registers. We therefore aim for</p>
+
+<div class="equation" role="math"><span><i>BT</i> × <i>BD</i> ≈ <i>C</i></span></div>
+
+<p>where C is the element budget per tile. We wanted to keep this budget as conservative as possible while ensuring at least one valid candidate for every input width supported by the multi-row kernel. For the widest row, the lower bound is <span class="math">8 × 512 = 4096</span>, which gives us</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">BD</span> <span class="o">=</span> <span class="nf">next_power_of_two</span><span class="p">(</span><span class="n">D</span><span class="p">)</span>
+<span class="n">BT</span> <span class="o">=</span> <span class="nf">min</span><span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">4096</span> <span class="o">//</span> <span class="n">BD</span><span class="p">)</span> <span class="k">if</span> <span class="n">D</span> <span class="o">&lt;=</span> <span class="mi">512</span> <span class="k">else</span> <span class="mi">1</span>
+</code></pre></div></div>
+
+<p>For the warp count, we borrowed the heuristic from FLA’s Gated LayerNorm.</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">num_warps</span> <span class="o">=</span> <span class="nf">min</span><span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="nf">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">BT</span> <span class="o">*</span> <span class="n">BD</span> <span class="o">//</span> <span class="mi">256</span><span class="p">))</span>
+</code></pre></div></div>
+
+<p>Our heuristic produces the following configurations.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>D</th>
+      <th>BD</th>
+      <th>BT</th>
+      <th>Elements per tile</th>
+      <th>num_warps</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>8</td>
+      <td>8</td>
+      <td>128</td>
+      <td>1024</td>
+      <td>4</td>
+    </tr>
+    <tr>
+      <td>16</td>
+      <td>16</td>
+      <td>128</td>
+      <td>2048</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>32</td>
+      <td>32</td>
+      <td>128</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>64</td>
+      <td>64</td>
+      <td>64</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>96</td>
+      <td>128</td>
+      <td>32</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>128</td>
+      <td>128</td>
+      <td>32</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>256</td>
+      <td>256</td>
+      <td>16</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>512</td>
+      <td>512</td>
+      <td>8</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>1024</td>
+      <td>1024</td>
+      <td>1</td>
+      <td>1024</td>
+      <td>4</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="verifying-the-fix-and-measuring-its-impact-on-performance">Verifying the Fix and Measuring Its Impact on Performance</h2>
+
+<p>We used synthetic inputs on a single NVIDIA H100 GPU to evaluate the determinism, numerical correctness, and performance of the L2Norm operator.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Environment</th>
+      <th>Version</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GPU</td>
+      <td>NVIDIA H100 80GB HBM3</td>
+    </tr>
+    <tr>
+      <td>NVIDIA Driver</td>
+      <td>575.57.08</td>
+    </tr>
+    <tr>
+      <td>CUDA</td>
+      <td>12.8</td>
+    </tr>
+    <tr>
+      <td>PyTorch</td>
+      <td>2.11.0</td>
+    </tr>
+    <tr>
+      <td>Triton</td>
+      <td>3.6.0</td>
+    </tr>
+    <tr>
+      <td>FLA Baseline</td>
+      <td><a href="https://github.com/fla-org/flash-linear-attention/tree/e093346fe41fc498fbbbb8480f48023f98af151e">e093346f</a></td>
+    </tr>
+    <tr>
+      <td>FLA Patched</td>
+      <td><a href="https://github.com/FDULeolu/flash-linear-attention/tree/72272f2444f3610a88cecc549b160e6c1c22bd88">72272f24</a></td>
+    </tr>
+    <tr>
+      <td>Random seed</td>
+      <td>42</td>
+    </tr>
+    <tr>
+      <td>Epsilon</td>
+      <td><span class="math">10<sup>−6</sup></span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="determinism">Determinism</h3>
+
+<p>We designed two controlled experiments to test determinism in the forward and backward passes separately.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th> </th>
+      <th>Experiment A</th>
+      <th>Experiment B</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Objective</td>
+      <td>Full forward and backward replay</td>
+      <td>Isolated backward replay</td>
+    </tr>
+    <tr>
+      <td>Input shape</td>
+      <td>1,025 × 64</td>
+      <td>16,385 × 64</td>
+    </tr>
+    <tr>
+      <td>Dtype</td>
+      <td>FP32</td>
+      <td>BF16, FP16, FP32</td>
+    </tr>
+    <tr>
+      <td>Fixed inputs</td>
+      <td><span class="math"><i>x</i>, <i>g</i></span></td>
+      <td><span class="math"><i>y</i>, <i>r</i>, <i>g</i></span></td>
+    </tr>
+    <tr>
+      <td>Values compared</td>
+      <td><span class="math"><i>y</i>, <i>r</i>, <i>dx</i></span></td>
+      <td><span class="math"><i>dx</i></span></td>
+    </tr>
+    <tr>
+      <td>Process 1</td>
+      <td>BT=8, W=8</td>
+      <td>BT=8, W=8</td>
+    </tr>
+    <tr>
+      <td>Process 2</td>
+      <td>BT=128, W=8</td>
+      <td>BT=128, W=8</td>
+    </tr>
+    <tr>
+      <td>Comparison criterion</td>
+      <td>Bitwise equality</td>
+      <td>Bitwise equality</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>We supplied different candidate configurations to two independent processes through FLA’s configuration files to simulate different autotuning histories.</p>
+
+<p>In Experiment A, each process computed its own forward results. In Experiment B, we generated the inputs to the backward pass using a common FP32 reference computation and cast the normalized output to the precision under test. This eliminated the effect of differences in the forward pass.</p>
+
+<figure>
+  <a href="../../../assets/blog/linear-attention-replay/replay.png"><img src="../../../assets/blog/linear-attention-replay/replay.png" width="2484" height="650" alt="Mismatch counts before and after the fix for full replay and isolated backward replay." /></a>
+</figure>
+
+<p>The results show that our fix made the backward pass consistent across runs.</p>
+
+<h3 id="numerical-accuracy">Numerical Accuracy</h3>
+
+<p>We tested the numerical accuracy of the new operator.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Test</th>
+      <th style="text-align: right">Passed</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>L2Norm and configuration-cache tests</td>
+      <td style="text-align: right">34/34</td>
+    </tr>
+    <tr>
+      <td>L2Norm tests under strict determinism</td>
+      <td style="text-align: right">23/23</td>
+    </tr>
+    <tr>
+      <td>Selected downstream operator tests</td>
+      <td style="text-align: right">4/4</td>
+    </tr>
+    <tr>
+      <td>Additional bitwise reproducibility sweep</td>
+      <td style="text-align: right">85/85</td>
+    </tr>
+    <tr>
+      <td>Additional numerical accuracy sweep</td>
+      <td style="text-align: right">84/85</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The only accuracy check that failed was for the BF16 input gradient at a width of 1. The original and modified implementations produced the same error, so we observed no new differences in numerical accuracy attributable to the change within the scope of our tests.</p>
+
+<h3 id="performance">Performance</h3>
+
+<p>To measure the performance impact of a fixed configuration, we timed the forward and backward passes of L2Norm together for 16 combinations of input shape and precision.</p>
+
+<ul>
+  <li>We enabled deterministic mode for both implementations.</li>
+  <li>We removed manual configuration overrides so the original implementation could autotune as usual.</li>
+  <li>We used identical inputs and upstream gradients.</li>
+  <li>We timed CUDA Graph replay using Triton’s <code class="language-plaintext highlighter-rouge">do_bench_cudagraph</code>.</li>
+  <li>We warmed up both implementations to exclude the initial compilation and tuning costs.</li>
+  <li>We alternated the execution order over three independent rounds of timing and took the median of the three per-round medians.</li>
+</ul>
+
+<figure>
+  <a href="../../../assets/blog/linear-attention-replay/latency.png"><img src="../../../assets/blog/linear-attention-replay/latency.png" width="2484" height="1698" alt="Relative latency changes for 16 combinations of input shape and precision." /></a>
+</figure>
+
+<p>In 9 of the 16 tests, the change in latency was within ±1%. Across all tests, the median relative change in latency was +0.05%, with changes ranging from −34.99% to +7.51%.</p>
+
+<p>With deterministic mode disabled, latency changes were within ±1% in all 16 CUDA Graph tests.</p>
+
+<p>These results show that the heuristic largely preserved the performance of the original operator on the hardware and inputs we tested. Training throughput for the full model still needs to be evaluated separately.</p>
+
+<h2 id="summary">Summary</h2>
+
+<p>While trying to reproduce a pretraining experiment exactly, we found that FLA’s existing L2Norm operator could produce different results across runs with the same settings. We reproduced and fixed the issue and showed that the fix worked without introducing additional error or significant runtime overhead.</p>
+</div>
+
+
+  <div class="post-links">
+    <a href="../../index.html">All posts</a>
+
+
+  </div>
+</article>
+
+    </main>
+    <footer class="container">
+  <span>© 2026 Yizhou Lu</span>
+  <a id="visits" href="https://yizhou.goatcounter.com" hidden></a>
+  <a href="#top">Back to top</a>
+</footer>
+
+
+      <script defer src="../../../assets/js/visits.js"></script>
+
+  </body>
+</html>

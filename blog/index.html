@@ -10,7 +10,7 @@
 <meta name="author" content="Yizhou Lu">
 <link rel="canonical" href="https://fduleolu.github.io/blog/">
 <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../assets/css/site.css">
+<link rel="stylesheet" href="../assets/css/site.css?v=4">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Blog · Yizhou Lu">
 <meta property="og:description" content="Research notes by Yizhou Lu on scaling foundation models and the science of AI.">
@@ -24,6 +24,7 @@
 
 
 <header class="container masthead">
+
   <nav aria-label="Main navigation">
     <a href="../index.html#about">About</a>
     <a href="../blog/index.html" aria-current="page">Blog</a>
@@ -38,11 +39,58 @@
       <header class="blog-header">
   <h1>Blog</h1>
 
-    <p class="empty-blog">No posts yet.</p>
+
+
+      <p class="topics">
+        <a href="index.html" id="all-topics">All topics</a>
+
+          <a href="?tag=pretrain" data-topic="pretrain">#pretrain</a>
+
+          <a href="?tag=linear-attention" data-topic="linear-attention">#linear-attention</a>
+
+          <a href="?tag=infra" data-topic="infra">#infra</a>
+
+          <a href="?tag=triton" data-topic="triton">#triton</a>
+
+      </p>
+
 
 </header>
 
 
+
+  <section>
+    <h2 id="archive-title">All Posts</h2>
+
+      <article class="post-entry" data-tags="[&quot;pretrain&quot;,&quot;linear-attention&quot;,&quot;infra&quot;,&quot;triton&quot;]">
+        <h3 lang="en"><a href="2026/linear-attention-replay/index.html">Why You Can’t Reproduce Your Linear Attention Experiments Exactly</a></h3>
+
+
+          <p lang="en">When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged.</p>
+
+
+
+<p class="post-meta">
+  <time datetime="2026-12-15T00:00:00+08:00">2026-12-15</time>
+  · 9 min read
+
+  <span class="language-link"> · <a lang="zh-CN" hreflang="zh-CN" href="../blog/zh/linear-attention-replay/index.html">中文版</a></span>
+  ·
+
+    <a href="index.html?tag=pretrain">#pretrain</a>
+
+    <a href="index.html?tag=linear-attention">#linear-attention</a>
+
+    <a href="index.html?tag=infra">#infra</a>
+
+    <a href="index.html?tag=triton">#triton</a>
+
+</p>
+
+      </article>
+
+  </section>
+  <script defer src="../assets/js/blog.js"></script>
 
 
     </main>

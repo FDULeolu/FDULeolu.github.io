@@ -7,9 +7,13 @@ layout: default
     {% include post_meta.liquid post=page archive='../../index.html' %}
   </header>
   <div class="prose">{{ content }}</div>
+  {% assign primary = page %}
+  {% if page.collection == 'translations' %}
+    {% assign primary = site.posts | where: "translation_key", page.translation_key | first %}
+  {% endif %}
   <div class="post-links">
-    <a href="../../index.html">All posts</a>
-    {% if page.previous %}<a href="../../{{ page.previous.url | remove_first: '/blog/' }}index.html">Older · {{ page.previous.title | escape }}</a>{% endif %}
-    {% if page.next %}<a href="../../{{ page.next.url | remove_first: '/blog/' }}index.html">Newer · {{ page.next.title | escape }}</a>{% endif %}
+    <a href="../../index.html">{% if page.lang == 'zh-CN' %}所有文章{% else %}All posts{% endif %}</a>
+    {% if primary.previous %}<a href="../../{{ primary.previous.url | remove_first: '/blog/' }}index.html">Older · {{ primary.previous.title | escape }}</a>{% endif %}
+    {% if primary.next %}<a href="../../{{ primary.next.url | remove_first: '/blog/' }}index.html">Newer · {{ primary.next.title | escape }}</a>{% endif %}
   </div>
 </article>

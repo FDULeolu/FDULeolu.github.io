@@ -9,7 +9,7 @@ description: "Research notes by Yizhou Lu on scaling foundation models and the s
   {% if site.posts.size == 0 %}
     <p class="empty-blog">No posts yet.</p>
   {% else %}
-    {% assign topics = site.tags | sort %}
+    {% assign topics = site.tags %}
     {% if topics.size > 0 %}
       <p class="topics">
         <a href="index.html" id="all-topics">All topics</a>

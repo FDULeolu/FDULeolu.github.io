@@ -42,7 +42,10 @@ layout: default
           {% for post in site.posts limit:5 %}
             <li>
               <time datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: '%Y-%m-%d' }}</time>
-              <a lang="{{ post.lang | default: site.lang }}" href="{{ post.url | remove_first: '/' }}index.html">{{ post.title | escape }}</a>
+              <span>
+                <a lang="{{ post.lang | default: site.lang }}" href="{{ post.url | remove_first: '/' }}index.html">{{ post.title | escape }}</a>
+                {% include language_link.liquid post=post prefix='' %}
+              </span>
             </li>
           {% endfor %}
         </ul>

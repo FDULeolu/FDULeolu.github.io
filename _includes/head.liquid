@@ -7,7 +7,7 @@
 <meta name="author" content="{{ site.title | escape }}">
 <link rel="canonical" href="{{ page.url | absolute_url }}">
 <link rel="icon" href="{{ root }}assets/img/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="{{ root }}assets/css/site.css">
+<link rel="stylesheet" href="{{ root }}assets/css/site.css?v=4">
 <meta property="og:type" content="{% if page.layout == 'post' %}article{% elsif page.layout == 'about' %}profile{% else %}website{% endif %}">
 <meta property="og:title" content="{{ title | escape }}">
 <meta property="og:description" content="{{ description | escape }}">
@@ -15,6 +15,15 @@
 <meta property="og:image" content="{{ page.profile.image | default: 'personal_image.png' | prepend: '/assets/img/' | absolute_url }}">
 <meta name="twitter:card" content="summary">
 {% if page.layout == 'post' %}
+{% if page.translation_key %}
+  {% assign original = site.posts | where: "translation_key", page.translation_key | first %}
+  {% assign translation = site.translations | where: "translation_key", page.translation_key | first %}
+  {% if original and translation %}
+    <link rel="alternate" hreflang="en" href="{{ original.url | absolute_url }}">
+    <link rel="alternate" hreflang="zh-CN" href="{{ translation.url | absolute_url }}">
+    <link rel="alternate" hreflang="x-default" href="{{ original.url | absolute_url }}">
+  {% endif %}
+{% endif %}
 <meta property="article:published_time" content="{{ page.date | date_to_xmlschema }}">
 {% if page.math %}<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"></script>{% endif %}
 {% elsif page.layout == 'about' %}

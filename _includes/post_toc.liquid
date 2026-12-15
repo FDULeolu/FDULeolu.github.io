@@ -1,0 +1,27 @@
+{%- comment -%}Use the IDs already assigned by Markdown, including duplicate and non-Latin headings.{%- endcomment -%}
+{%- assign sections = content | split: '<h' -%}
+{%- capture entries -%}
+  {%- for section in sections offset:1 -%}
+    {%- assign level = section | slice: 0 -%}
+    {%- unless level == '2' or level == '3' -%}{%- continue -%}{%- endunless -%}
+    {%- assign tag = section | split: '>' | first -%}
+    {%- unless tag contains 'id="' -%}{%- continue -%}{%- endunless -%}
+    {%- assign anchor = tag | split: 'id="' | last | split: '"' | first -%}
+    {%- assign label = section | split: '</h' | first | remove_first: tag | remove_first: '>' | strip_html | strip -%}
+    <li class="toc-level-{{ level }}"><a href="#{{ anchor }}">{{ label }}</a></li>
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if entries != empty -%}
+  <details class="post-toc">
+    <summary id="toc-label">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M1.5 3h.5m3 0h9M1.5 8h.5m3 0h9M1.5 13h.5m3 0h9"/>
+      </svg>
+      {% if page.lang == 'zh-CN' %}目录{% else %}Contents{% endif %}
+    </summary>
+    <div role="navigation" aria-labelledby="toc-label">
+      <ul>{{ entries }}</ul>
+    </div>
+  </details>
+  <script defer src="{{ root }}assets/js/post-toc.js"></script>
+{%- endif -%}

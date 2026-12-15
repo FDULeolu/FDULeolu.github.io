@@ -1,0 +1,12 @@
+{%- if include.post.translation_key -%}
+  {%- if include.post.collection == 'translations' -%}
+    {%- assign other = site.posts | where: 'translation_key', include.post.translation_key | first -%}
+    {%- assign label = 'English' -%}
+  {%- else -%}
+    {%- assign other = site.translations | where: 'translation_key', include.post.translation_key | first -%}
+    {%- assign label = '中文版' -%}
+  {%- endif -%}
+  {%- if other -%}
+    <span class="language-link"> · <a lang="{{ other.lang }}" hreflang="{{ other.lang }}" href="{{ include.prefix }}{{ other.url | remove_first: '/' }}index.html">{{ label }}</a></span>
+  {%- endif -%}
+{%- endif -%}

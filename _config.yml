@@ -10,7 +10,17 @@ github_url: https://github.com/FDULeolu
 goatcounter: https://yizhou.goatcounter.com
 permalink: /blog/:year/:slug/
 timezone: Asia/Shanghai
+collections:
+  translations:
+    output: true
+    permalink: /blog/zh/:name/
 defaults:
+  - scope:
+      path: ""
+      type: translations
+    values:
+      layout: post
+      lang: zh-CN
   - scope:
       path: ""
       type: posts

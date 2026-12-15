@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+
+<title>为什么你的线性注意力实验无法精确复现？ · Yizhou Lu</title>
+<meta name="description" content="我们在尝试精确复现一个预训练实验的过程中，尽管开启了deterministic mode，并保持了数据、配方不变，仍然发现存在逐位不一致的梯度，且这种误差会最终影响模型loss spike的复现。">
+<meta name="author" content="Yizhou Lu">
+<link rel="canonical" href="https://fduleolu.github.io/blog/zh/linear-attention-replay/">
+<link rel="icon" href="../../../assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../assets/css/site.css?v=4">
+<meta property="og:type" content="article">
+<meta property="og:title" content="为什么你的线性注意力实验无法精确复现？ · Yizhou Lu">
+<meta property="og:description" content="我们在尝试精确复现一个预训练实验的过程中，尽管开启了deterministic mode，并保持了数据、配方不变，仍然发现存在逐位不一致的梯度，且这种误差会最终影响模型loss spike的复现。">
+<meta property="og:url" content="https://fduleolu.github.io/blog/zh/linear-attention-replay/">
+<meta property="og:image" content="https://fduleolu.github.io/assets/img/personal_image.png">
+<meta name="twitter:card" content="summary">
+
+
+
+
+
+    <link rel="alternate" hreflang="en" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+    <link rel="alternate" hreflang="zh-CN" href="https://fduleolu.github.io/blog/zh/linear-attention-replay/">
+    <link rel="alternate" hreflang="x-default" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
+
+
+<meta property="article:published_time" content="2026-12-15T00:00:00+08:00">
+
+
+
+  </head>
+  <body id="top">
+
+
+<header class="container masthead">
+  <details class="post-toc">
+    <summary id="toc-label">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M1.5 3h.5m3 0h9M1.5 8h.5m3 0h9M1.5 13h.5m3 0h9"/>
+      </svg>
+      目录
+    </summary>
+    <div role="navigation" aria-labelledby="toc-label">
+      <ul><li class="toc-level-2"><a href="#消失的loss-spike">消失的Loss Spike</a></li><li class="toc-level-2"><a href="#为什么这会导致反向梯度的差异">为什么这会导致反向梯度的差异？</a></li><li class="toc-level-2"><a href="#如何修复这一问题并为l2norm设计确定性的内核启动策略">如何修复这一问题，并为L2Norm设计确定性的内核启动策略？</a></li><li class="toc-level-2"><a href="#验证修复的有效性和效率影响">验证修复的有效性和效率影响</a></li><li class="toc-level-3"><a href="#determinism">Determinism</a></li><li class="toc-level-3"><a href="#numerical-accuracy">Numerical Accuracy</a></li><li class="toc-level-3"><a href="#performance">Performance</a></li><li class="toc-level-2"><a href="#总结">总结</a></li></ul>
+    </div>
+  </details>
+  <script defer src="../../../assets/js/post-toc.js"></script>
+  <nav aria-label="Main navigation">
+    <a href="../../../index.html#about">About</a>
+    <a href="../../../blog/index.html" aria-current="page">Blog</a>
+    <a href="../../../index.html#news">News</a>
+    <a href="../../../index.html#publications">Publications</a>
+    <a href="../../../index.html#experience">Experience</a>
+    <a href="../../../index.html#honors-service">Honors</a>
+  </nav>
+</header>
+
+    <main class="container site-main">
+      <article class="blog-article">
+  <header>
+    <h1>为什么你的线性注意力实验无法精确复现？</h1>
+
+
+<p class="post-meta">
+  <time datetime="2026-12-15T00:00:00+08:00">2026-12-15</time>
+  · 约 14 分钟
+
+  <span class="language-link"> · <a lang="en" hreflang="en" href="../../../blog/2026/linear-attention-replay/index.html">English</a></span>
+  ·
+
+    <a href="../../index.html?tag=pretrain">#pretrain</a>
+
+    <a href="../../index.html?tag=linear-attention">#linear-attention</a>
+
+    <a href="../../index.html?tag=infra">#infra</a>
+
+    <a href="../../index.html?tag=triton">#triton</a>
+
+</p>
+
+  </header>
+  <div class="prose"><blockquote>
+  <p><strong>TL;DR</strong><br />
+我们在尝试精确复现一个预训练实验的过程中，尽管开启了deterministic mode，并保持了数据、配方不变，仍然发现存在逐位不一致的梯度，且这种误差会最终影响模型loss spike的复现。经过逐层定位，我们发现 FLA 的 L2Norm 算子在确定性模式下仍然使用 Triton Autotuning，不同的内核配置可能改变浮点归约顺序。我们复现并修复了这一问题，在测试范围内实现了 L2Norm 前向和反向的逐位一致，同时基本保持了原始性能。</p>
+</blockquote>
+
+<h2 id="消失的loss-spike">消失的Loss Spike</h2>
+
+<p>我们在排查一次使用了Linear attention的预训练过程中发生的loss spike时，为了定位发生spike时具体发生了什么，我们保持训练代码库、模型、优化器状态、RNG状态等不变后按照原顺序重放了同一批数据，但在相同的位置原先产生的loss spike消失不见了。为了定位在哪一步出现了误差，我们顺着前向和反向的方向对照了两条训练轨迹第一次产生数值差异的位置。</p>
+
+<p>我们发现梯度在第一个 <code class="language-plaintext highlighter-rouge">optimizer.step()</code> 前就已经不同了。由于第一步逐token loss在两次训练中一致，所以我们将排查重点放到了反向中。我们在第一次反向传播的倒数第一个Linear attention block观察到了梯度的差异。因此我们拆开了这个Linear attention block内部的参数梯度，对比各个组件的梯度是否一致</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>参数路径</th>
+      <th>梯度是否一致</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Output projection</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>Output gate</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>V projection</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td>其他门控参数</td>
+      <td>✅</td>
+    </tr>
+    <tr>
+      <td><strong>Q projection</strong></td>
+      <td>❌</td>
+    </tr>
+    <tr>
+      <td><strong>K projection</strong></td>
+      <td>❌</td>
+    </tr>
+    <tr>
+      <td><strong>Q/K 对应的短卷积</strong></td>
+      <td>❌</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>注意到Q和K的梯度都有问题，而V没有。因此Q和K都经过的L2norm就成了重点怀疑对象。</p>
+
+<p>我们去阅读了FLA的L2Norm源代码，发现反向内核上有这样一个装饰器</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nd">@fla_cache_autotune</span><span class="p">(</span>
+    <span class="n">configs</span><span class="o">=</span><span class="p">[</span>
+        <span class="n">triton</span><span class="p">.</span><span class="nc">Config</span><span class="p">({</span><span class="sh">"</span><span class="s">BT</span><span class="sh">"</span><span class="p">:</span> <span class="n">BT</span><span class="p">},</span> <span class="n">num_warps</span><span class="o">=</span><span class="n">num_warps</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">num_warps</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">BT</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">]</span>
+    <span class="p">],</span>
+    <span class="n">key</span><span class="o">=</span><span class="p">[</span><span class="sh">"</span><span class="s">D</span><span class="sh">"</span><span class="p">],</span>
+<span class="p">)</span>
+</code></pre></div></div>
+
+<p>同时，内核内部包含浮点规约</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">tl</span><span class="p">.</span><span class="nf">sum</span><span class="p">(</span><span class="n">b_dy</span> <span class="o">*</span> <span class="n">b_y</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+</code></pre></div></div>
+
+<p>我们意识到可能是因为两次训练采用了不同的Triton配置，导致即便所有输入完全一致，L2norm的反向传播也可能给出不一样的梯度。</p>
+
+<h2 id="为什么这会导致反向梯度的差异">为什么这会导致反向梯度的差异？</h2>
+
+<p>对于一行输入 <span class="math"><i>x</i></span>，L2norm 前向保存逆范数 <span class="math"><i>r</i></span> 和归一化结果 <span class="math"><i>y</i></span>，反向在收到上游梯度 <span class="math"><i>g</i></span> 后计算</p>
+
+<div class="equation" role="math"><span><i>dx</i> = <i>r</i> (<i>g</i> − <i>y</i> <span class="sigma">∑</span><sub>i</sub> <i>g</i><sub>i</sub> <i>y</i><sub>i</sub>).</span></div>
+
+<p>其中 <span class="math"><span class="sigma">∑</span><sub>i</sub> <i>g</i><sub>i</sub> <i>y</i><sub>i</sub></span> 是沿着一行的列做的 FP32 规约。问题在于：<strong>Triton 配置决定了这个规约的加法顺序，而浮点加法不满足结合律。</strong></p>
+
+<p>为什么一行内部的加法顺序会发生改变？<code class="language-plaintext highlighter-rouge">BT</code> 名义上只是“一次处理多少行”，但它会改变编译器给每个线程（lane）分配数据的方式。我们在 SM90 / Triton 3.6.0 上离线编译了两种配置：对宽度为 64 的 FP32 行，<code class="language-plaintext highlighter-rouge">BT=8</code> 时 32 个 lane 每个负责 2 个元素，<code class="language-plaintext highlighter-rouge">BT=128</code> 时 16 个 lane 每个负责 4 个元素。每个 lane 先把自己负责的元素加起来，再和其他 lane 交换部分和。数据分配变了，相加的顺序也变了。而我们都知道，浮点加法不满足结合律，因此在这一步计算出现了偏差，而反向传播会导致这部分误差累计，进而影响整个训练轨迹。</p>
+
+<p>那么为什么两次使用的配置会发生不一致？这是因为autotune会对各种预先给定的配置进行测速，选择测速最优的那个。在两次独立的run时，即使在同一张 GPU 上，不同运行期间的实际执行状态和计时噪声也可能造成测速结果的波动。当多个候选配置的性能十分接近时，这些微小的波动就可能改变候选配置的排名，进而在不同的run里选择了不一样的配置。我们查看了Triton autotune生成的测速缓存，发现在同一张GPU上，四次测速的结果存在差异</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Configuration</th>
+      <th>Run 1</th>
+      <th>Run 2</th>
+      <th>Run 3</th>
+      <th>Run 4</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>BT=16, W=8</td>
+      <td><strong>5.984</strong></td>
+      <td><strong>5.952</strong></td>
+      <td>6.144</td>
+      <td>6.176</td>
+    </tr>
+    <tr>
+      <td>BT=8, W=8</td>
+      <td>6.144</td>
+      <td>5.984</td>
+      <td>6.080</td>
+      <td><strong>5.984</strong></td>
+    </tr>
+    <tr>
+      <td>BT=16, W=16</td>
+      <td>6.016</td>
+      <td>6.144</td>
+      <td><strong>6.016</strong></td>
+      <td>6.016</td>
+    </tr>
+  </tbody>
+</table>
+
+<blockquote>
+  <p><em>四次Run在同一张卡上不同配置的Kernel latency (μs)</em></p>
+</blockquote>
+
+<p>因此，开启了autotune的backward哪怕控制所有配置不变，依然有可能存在计算上的差异。但为什么开启了deterministic mode之后仍然有这个问题呢？当Megatron传入了 <code class="language-plaintext highlighter-rouge">--deterministic-mode</code> 后，这份配置就被Pytorch保存为了一个全局状态。PyTorch 的确定性模式通过全局状态控制支持该机制的算子。第三方自定义算子也可以通过 <code class="language-plaintext highlighter-rouge">torch.are_deterministic_algorithms_enabled()</code> 查询这一状态，并自行选择确定性的执行路径。我们所检查的 FLA L2Norm 实现没有在前向和反向的 Kernel 启动逻辑中检查这一状态，因此开启 PyTorch 的确定性模式后，Triton 仍然会按照原有逻辑进行 Autotuning，最终导致了这一步反向的差异。在同一进程内，缓存已经预热，每次都复用同一个编译好的内核，所以循环重复调用往往每次都能对上，但从checkpoint重启的新进程如果选到了另一个配置，那么梯度就会在第一步的时候出现差异。</p>
+
+<p>我们同时也注意到，在L2Norm上的这一问题不仅影响我们使用的Linear Attention。经过我们的排查，这个L2Norm算子同时还直接影响了以下组件</p>
+
+<blockquote>
+  <p>注意，以下分析仅通过静态代码查询了调用了该L2Norm实现的组件，并没有运行完整的一致性测试。</p>
+</blockquote>
+
+<p><strong>第一类：直接在Attention 算子内部调用</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>组件</th>
+      <th>归一化对象</th>
+      <th>触发条件</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GatedDeltaNet</td>
+      <td>Q、K</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>GatedDeltaNet2</td>
+      <td>Q、K</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>Kimi Delta Attention</td>
+      <td>Q、K</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>DeltaNet</td>
+      <td>Q、K</td>
+      <td><code class="language-plaintext highlighter-rouge">qk_norm='l2'</code>，默认开启</td>
+    </tr>
+    <tr>
+      <td>MomentumDeltaNet</td>
+      <td>Q、K、P</td>
+      <td><code class="language-plaintext highlighter-rouge">qk_norm='l2'</code>，默认开启</td>
+    </tr>
+    <tr>
+      <td>GatedDeltaProduct</td>
+      <td>Q、K</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>Comba</td>
+      <td>Q、K、P</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>PrecondGatedDeltaNet</td>
+      <td>Q、K</td>
+      <td>默认 Chunk 训练路径</td>
+    </tr>
+    <tr>
+      <td>PrecondKDA</td>
+      <td>Q、K</td>
+      <td>Chunk 路径强制开启</td>
+    </tr>
+    <tr>
+      <td>MesaNet</td>
+      <td>Q、K</td>
+      <td>训练及解码路径</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>第二类：通过其他Attention间接调用</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>组件</th>
+      <th>依赖路径</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>IsoKDN</td>
+      <td>IsoKDN → KDA → L2Norm</td>
+    </tr>
+    <tr>
+      <td>Mixture of Memories（MoM）</td>
+      <td>MoM → GatedDeltaNet → L2Norm</td>
+    </tr>
+    <tr>
+      <td>GatedSlotAttention2（GSA2）</td>
+      <td>GSA2 → Gated Oja Rule 2 / GDN2 → L2Norm</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>第三类：直接在Python层调用L2Norm</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>组件</th>
+      <th>归一化对象</th>
+      <th>触发条件</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GatedKalmaNet</td>
+      <td>Q、K</td>
+      <td>直接调用</td>
+    </tr>
+    <tr>
+      <td>PaTH Attention</td>
+      <td>W</td>
+      <td>直接调用</td>
+    </tr>
+    <tr>
+      <td>RWKV-7</td>
+      <td>缩放后的 K</td>
+      <td><code class="language-plaintext highlighter-rouge">fuse_norm=True</code>，模型配置默认开启</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>由此影响的可能还包括一些开源模型：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>模型</th>
+      <th>Linear Attention 架构</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Qwen3-Next</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Qwen3.5-MoE</td>
+      <td>Gated DeltaNet</td>
+    </tr>
+    <tr>
+      <td>Kimi Linear</td>
+      <td>Kimi Delta Attention</td>
+    </tr>
+    <tr>
+      <td>RWKV-7</td>
+      <td>RWKV-7 Attention</td>
+    </tr>
+    <tr>
+      <td>YOCO（FLA 实现）</td>
+      <td>Gated DeltaNet self-decoder</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="如何修复这一问题并为l2norm设计确定性的内核启动策略">如何修复这一问题，并为L2Norm设计确定性的内核启动策略？</h2>
+
+<p>明确了问题的核心之后，修复就变得很容易了。只需要在每次前向和反向的时候都读取 <code class="language-plaintext highlighter-rouge">torch.are_deterministic_algorithms_enabled()</code>。开关关闭时，FLA保持原有行为，开启时，调用一份固定的配置，只需要这个配置仅依赖固定的输入，那么前向和反向在开启deterministic mode后的多次run一致性就可以得到保证了。</p>
+
+<p>我们借鉴Pytorch原生确定性算子的处理方式，使用一个启发式规则来筛选配置。当我们选择启发式规则的时候，主要考虑了三件事：</p>
+
+<ol>
+  <li>尽量充分利用GPU资源</li>
+  <li>避免单个计算块过大，造成寄存器压力</li>
+  <li>尽量继承FLA已有的设计，减少新引入的参数</li>
+</ol>
+
+<p>FLA中在L2Norm中规定了一系列valid的<code class="language-plaintext highlighter-rouge">BT</code>和<code class="language-plaintext highlighter-rouge">num_warps</code>组合</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">BT_LIST</span> <span class="o">=</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">]</span>
+<span class="n">NUM_WARPS</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">]</span>
+</code></pre></div></div>
+
+<p>且根据输入宽度D设计了两种不同的内核</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>输入宽度</th>
+      <th>内核</th>
+      <th>工作方式</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>D ≤ 512</td>
+      <td>Multi-row kernel</td>
+      <td>每次处理多行</td>
+    </tr>
+    <tr>
+      <td>D &gt; 512</td>
+      <td>Single-row kernel</td>
+      <td>每次处理一行</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>我们的思路是尽量让每一个Tile处理相近数量的元素。对于BD，我们会向上取2的幂；如果固定BT，那么随着输入宽度增加，每一个Tile需要处理的元素数量也会线性增加，可能带来较大的寄存器压力。因此我们希望</p>
+
+<div class="equation" role="math"><span><i>BT</i> × <i>BD</i> ≈ <i>C</i></span></div>
+
+<p>其中C为每一个Tile的元素预算。我们希望这个预算尽可能保守，同时保证所有多行内核支持的输入宽度都至少存在一个合法候选。对于最宽的一行，这个下限是 <span class="math">8 × 512 = 4096</span>，所以有</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">BD</span> <span class="o">=</span> <span class="nf">next_power_of_two</span><span class="p">(</span><span class="n">D</span><span class="p">)</span>
+<span class="n">BT</span> <span class="o">=</span> <span class="nf">min</span><span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">4096</span> <span class="o">//</span> <span class="n">BD</span><span class="p">)</span> <span class="k">if</span> <span class="n">D</span> <span class="o">&lt;=</span> <span class="mi">512</span> <span class="k">else</span> <span class="mi">1</span>
+</code></pre></div></div>
+
+<p>而num_warp的选择借鉴了FLA中Gated LayerNorm的启发式规则</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">num_warps</span> <span class="o">=</span> <span class="nf">min</span><span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="nf">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">BT</span> <span class="o">*</span> <span class="n">BD</span> <span class="o">//</span> <span class="mi">256</span><span class="p">))</span>
+</code></pre></div></div>
+
+<p>最终经过我们的启发式规则，可以生成配置表</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>D</th>
+      <th>BD</th>
+      <th>BT</th>
+      <th>Tile 元素数</th>
+      <th>num_warps</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>8</td>
+      <td>8</td>
+      <td>128</td>
+      <td>1024</td>
+      <td>4</td>
+    </tr>
+    <tr>
+      <td>16</td>
+      <td>16</td>
+      <td>128</td>
+      <td>2048</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>32</td>
+      <td>32</td>
+      <td>128</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>64</td>
+      <td>64</td>
+      <td>64</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>96</td>
+      <td>128</td>
+      <td>32</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>128</td>
+      <td>128</td>
+      <td>32</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>256</td>
+      <td>256</td>
+      <td>16</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>512</td>
+      <td>512</td>
+      <td>8</td>
+      <td>4096</td>
+      <td>8</td>
+    </tr>
+    <tr>
+      <td>1024</td>
+      <td>1024</td>
+      <td>1</td>
+      <td>1024</td>
+      <td>4</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="验证修复的有效性和效率影响">验证修复的有效性和效率影响</h2>
+
+<p>我们在单张 NVIDIA H100 GPU 上，使用合成输入对 L2Norm 算子的确定性、数值正确性及执行效率进行验证。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Environment</th>
+      <th>Version</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>GPU</td>
+      <td>NVIDIA H100 80GB HBM3</td>
+    </tr>
+    <tr>
+      <td>NVIDIA Driver</td>
+      <td>575.57.08</td>
+    </tr>
+    <tr>
+      <td>CUDA</td>
+      <td>12.8</td>
+    </tr>
+    <tr>
+      <td>PyTorch</td>
+      <td>2.11.0</td>
+    </tr>
+    <tr>
+      <td>Triton</td>
+      <td>3.6.0</td>
+    </tr>
+    <tr>
+      <td>FLA Baseline</td>
+      <td><a href="https://github.com/fla-org/flash-linear-attention/tree/e093346fe41fc498fbbbb8480f48023f98af151e">e093346f</a></td>
+    </tr>
+    <tr>
+      <td>FLA Patched</td>
+      <td><a href="https://github.com/FDULeolu/flash-linear-attention/tree/72272f2444f3610a88cecc549b160e6c1c22bd88">72272f24</a></td>
+    </tr>
+    <tr>
+      <td>Random seed</td>
+      <td>42</td>
+    </tr>
+    <tr>
+      <td>Epsilon</td>
+      <td><span class="math">10<sup>−6</sup></span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="determinism">Determinism</h3>
+
+<p>为了独立验证前向和反向的确定性，我们设计了两组受控实验。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th> </th>
+      <th>Experiment A</th>
+      <th>Experiment B</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>实验目的</td>
+      <td>完整前后向重放</td>
+      <td>独立反向重放</td>
+    </tr>
+    <tr>
+      <td>Input shape</td>
+      <td>1,025 × 64</td>
+      <td>16,385 × 64</td>
+    </tr>
+    <tr>
+      <td>Dtype</td>
+      <td>FP32</td>
+      <td>BF16、FP16、FP32</td>
+    </tr>
+    <tr>
+      <td>固定输入</td>
+      <td><span class="math"><i>x</i>, <i>g</i></span></td>
+      <td><span class="math"><i>y</i>, <i>r</i>, <i>g</i></span></td>
+    </tr>
+    <tr>
+      <td>比较结果</td>
+      <td><span class="math"><i>y</i>, <i>r</i>, <i>dx</i></span></td>
+      <td><span class="math"><i>dx</i></span></td>
+    </tr>
+    <tr>
+      <td>Process 1</td>
+      <td>BT=8, W=8</td>
+      <td>BT=8, W=8</td>
+    </tr>
+    <tr>
+      <td>Process 2</td>
+      <td>BT=128, W=8</td>
+      <td>BT=128, W=8</td>
+    </tr>
+    <tr>
+      <td>比较标准</td>
+      <td>Bitwise equality</td>
+      <td>Bitwise equality</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>在两个独立进程中，我们通过 FLA 的配置文件提供不同的候选配置，以模拟不同的 Autotuning 历史。</p>
+
+<p>实验 A 允许两个进程分别计算自己的前向结果。实验 B 使用统一的 FP32 参考计算生成反向输入，并将归一化输出转换到被测精度，从而排除前向计算差异的影响。</p>
+
+<figure>
+  <a href="../../../assets/blog/linear-attention-replay/replay.png"><img src="../../../assets/blog/linear-attention-replay/replay.png" width="2484" height="650" alt="完整前后向重放和独立反向重放中，修复前后的不一致元素数。" /></a>
+</figure>
+
+<p>实验结果说明之前我们的修复成功实现了反向在多次run中的一致性。</p>
+
+<h3 id="numerical-accuracy">Numerical Accuracy</h3>
+
+<p>我们对新算子的数值准确性进行了测试</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Test</th>
+      <th style="text-align: right">Passed</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>L2Norm and configuration-cache tests</td>
+      <td style="text-align: right">34/34</td>
+    </tr>
+    <tr>
+      <td>L2Norm tests under strict determinism</td>
+      <td style="text-align: right">23/23</td>
+    </tr>
+    <tr>
+      <td>Selected downstream operator tests</td>
+      <td style="text-align: right">4/4</td>
+    </tr>
+    <tr>
+      <td>Additional bitwise reproducibility sweep</td>
+      <td style="text-align: right">85/85</td>
+    </tr>
+    <tr>
+      <td>Additional numerical accuracy sweep</td>
+      <td style="text-align: right">84/85</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>唯一没有通过的精度检查为宽度等于1时的BF16输入梯度。原始实现和修改后的实现均产生了相同的误差，因此我们在测试范围内未观察到此次修改引入的新的数值精度差异。</p>
+
+<h3 id="performance">Performance</h3>
+
+<p>为评估固定配置带来的性能影响，我们选择了 16 组不同的输入形状和数据精度，对 L2Norm 前向和反向的总执行时间进行测试。</p>
+
+<ul>
+  <li>两个实现均开启确定性模式。</li>
+  <li>移除手动配置覆盖，允许原始实现正常执行 Autotuning。</li>
+  <li>使用相同的输入和上游梯度。</li>
+  <li>使用 Triton 的 <code class="language-plaintext highlighter-rouge">do_bench_cudagraph</code> 进行 CUDA Graph Replay 测速。</li>
+  <li>两个实现均完成预热，排除首次编译和调优开销。</li>
+  <li>交替改变执行顺序，共进行三轮独立测速，对每轮中位数再次取中位数。</li>
+</ul>
+
+<figure>
+  <a href="../../../assets/blog/linear-attention-replay/latency.png"><img src="../../../assets/blog/linear-attention-replay/latency.png" width="2484" height="1698" alt="16 组不同输入形状和数据精度下的相对延迟变化。" /></a>
+</figure>
+
+<p>在 16 组测试中，9 组延迟变化位于 ±1% 以内，所有测试的相对延迟变化中位数为 +0.05%，范围为 −34.99% 到 +7.51%。</p>
+
+<p>关闭确定性模式后，全部 16 组 CUDA Graph 测试的延迟变化均位于 ±1% 以内。</p>
+
+<p>这些结果表明，在测试的硬件及输入范围内，该启发式策略基本保留了原始算子的执行效率。完整模型的训练吞吐仍需单独评估。</p>
+
+<h2 id="总结">总结</h2>
+
+<p>我们在尝试精确复现一次预训练实验时，发现现有FLA中的L2Norm算子存在多次同配置实验无法精确复现的问题。我们尝试复现并修复了这个问题，并证明我们的修复方案有效，且不引入额外的误差和显著的时间开销。</p>
+</div>
+
+
+  <div class="post-links">
+    <a href="../../index.html">所有文章</a>
+
+
+  </div>
+</article>
+
+    </main>
+    <footer class="container">
+  <span>© 2026 Yizhou Lu</span>
+  <a id="visits" href="https://yizhou.goatcounter.com" hidden></a>
+  <a href="#top">Back to top</a>
+</footer>
+
+
+      <script defer src="../../../assets/js/visits.js"></script>
+
+  </body>
+</html>
