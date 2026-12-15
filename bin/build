@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+bundle exec jekyll build
+sed -e 's/[[:blank:]]*$//' -e '/^$/d' _site/index.html > index.html

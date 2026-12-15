@@ -1,0 +1,4 @@
+<tr>
+  <th scope="row">{{ item.date | escape }}</th>
+  <td>{{ item.text | markdownify | remove: '<p>' | remove: '</p>' | strip }}</td>
+</tr>

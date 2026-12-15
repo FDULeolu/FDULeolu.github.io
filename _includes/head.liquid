@@ -1,0 +1,27 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ site.title | escape }} · Fudan University</title>
+<meta name="description" content="{{ site.description | escape }}">
+<meta name="author" content="{{ site.title | escape }}">
+<link rel="canonical" href="{{ page.url | absolute_url }}">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/site.css">
+<meta property="og:type" content="profile">
+<meta property="og:title" content="{{ site.title | escape }}">
+<meta property="og:description" content="{{ site.description | escape }}">
+<meta property="og:url" content="{{ page.url | absolute_url }}">
+<meta property="og:image" content="{{ page.profile.image | prepend: '/assets/img/' | absolute_url }}">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "name": {{ site.title | jsonify }},
+  "url": {{ page.url | absolute_url | jsonify }},
+  "email": {{ site.email | prepend: 'mailto:' | jsonify }},
+  "affiliation": { "@type": "CollegeOrUniversity", "name": "Fudan University" },
+  "jobTitle": "Undergraduate Researcher",
+  "knowsAbout": ["Foundation Models", "Reinforcement Learning", "Conformal Prediction", "Statistics", "Machine Learning"],
+  "sameAs": [{{ site.scholar | jsonify }}, {{ site.github_url | jsonify }}]
+}
+</script>

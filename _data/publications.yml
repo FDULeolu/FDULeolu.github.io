@@ -1,0 +1,16 @@
+- title: "Odysseus: Scaling VLMs to 100+ Turn Decision-Making in Games via Reinforcement Learning"
+  authors: ["Chengshuai Shi*","Wenzhe Li*","Xinran Liang*","Yizhou Lu","Wenjia Yang","Ruirong Feng","Seth Karten","Ziran Yang","Zihan Ding","Gabriel Sarch","Danqi Chen","Karthik Narasimhan","Chi Jin"]
+  venue: arXiv preprint
+  links:
+    Paper: https://arxiv.org/abs/2605.00347
+    Website: https://odysseus-project.github.io/
+- title: "Questioning the Coverage-Length Metric in Conformal Prediction: When Shorter Intervals Are Not Better"
+  authors: ["Yizhou Min*","Yizhou Lu*","Lanqi Li*","Zhen Zhang","Jiaye Teng"]
+  venue: ICML 2026 Poster
+  links:
+    Paper: https://arxiv.org/abs/2601.21455
+- title: "Smoothing-Based Conformal Prediction for Balancing Efficiency and Interpretability"
+  authors: ["Mingyi Zheng*","Hongyu Jiang*","Yizhou Lu*","Jiaye Teng"]
+  venue: ICML 2025 NewInML Workshop
+  links:
+    Paper: https://arxiv.org/abs/2509.22529

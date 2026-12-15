@@ -1,0 +1,48 @@
+---
+layout: default
+---
+<div class="post about-home">
+  <header class="post-header about-header">
+    <h1 class="post-title">{{ site.title | escape }}</h1>
+    {% if page.subtitle %}
+      <p class="desc">{{ page.subtitle }}</p>
+    {% endif %}
+    {% if page.social %}
+      <p class="about-links">
+        <a href="mailto:{{ site.email }}">Email</a> &middot;
+        <a href="{{ site.scholar | escape }}">Google Scholar</a> &middot;
+        <a href="{{ site.github_url }}">GitHub</a>
+        {% if site.cv %}&middot; <a href="{{ site.cv | escape }}">CV</a>{% endif %}
+      </p>
+    {% endif %}
+  </header>
+
+  <article>
+    {% if page.profile.image %}
+      <div class="profile float-{{ page.profile.align | default: 'right' }}">
+        {% assign profile_image_path = page.profile.image | prepend: 'assets/img/' %}
+        <img class="profile-photo" src="{{ profile_image_path | escape }}"
+             alt="{{ page.profile.alt | default: site.title | escape }}"
+             width="500" height="500" fetchpriority="high">
+      </div>
+    {% endif %}
+    <div class="clearfix">{{ content }}</div>
+
+    {% if page.announcements.enabled %}
+      <section class="home-section" id="news">
+        <h2>News</h2>
+        {% include news.liquid %}
+      </section>
+    {% endif %}
+
+    {% if page.selected_papers %}
+      <section class="home-section" id="publications">
+        <h2>Publications</h2>
+        {% include selected_papers.liquid %}
+      </section>
+    {% endif %}
+
+    {% capture background %}{% include background.md %}{% endcapture %}
+    {{ background | markdownify }}
+  </article>
+</div>

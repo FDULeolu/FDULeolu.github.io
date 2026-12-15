@@ -1,0 +1,19 @@
+<div class="news">
+  {% assign news = site.data.news %}
+  {% assign news_limit = page.announcements.limit | default: news.size %}
+  <table class="minimal-list-table" aria-label="Recent news">
+    {% for item in news limit: news_limit %}
+      {% include news_row.liquid %}
+    {% endfor %}
+  </table>
+  {% if news.size > news_limit %}
+    <details>
+      <summary>Earlier news</summary>
+      <table class="minimal-list-table" aria-label="Earlier news">
+        {% for item in news offset: news_limit %}
+          {% include news_row.liquid %}
+        {% endfor %}
+      </table>
+    </details>
+  {% endif %}
+</div>

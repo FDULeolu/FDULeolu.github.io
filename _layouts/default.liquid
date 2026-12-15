@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="{{ page.lang | default: site.lang | default: 'en' }}">
+  <head>
+    {% include head.liquid %}
+  </head>
+  <body id="top">
+    {% include header.liquid %}
+    <main class="container site-main" id="about">
+      {{ content }}
+    </main>
+    {% include footer.liquid %}
+    {% if site.goatcounter %}
+      <script defer src="assets/js/visits.js"></script>
+    {% endif %}
+  </body>
+</html>
