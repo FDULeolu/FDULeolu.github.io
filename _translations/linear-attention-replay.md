@@ -114,8 +114,22 @@ tl.sum(b_dy * b_y, 1)
 | Qwen3.5 | Gated DeltaNet  |
 | Qwen3.5-MoE | Gated DeltaNet  |
 | Kimi Linear | Kimi Delta Attention  |
-| RWKV-7 | RWKV-7 Attention|
-| YOCO（FLA 实现） | Gated DeltaNet self-decoder |
+
+实际训练中会不会遇到这个问题，取决于训练框架最终调用了哪一份 L2Norm 实现。如果我们直接用 FLA 提供的 Attention Layer 搭建模型，表中大部分组件在默认训练配置下都会调用这份 L2Norm。
+
+以 Qwen3.5 为例，Hugging Face Transformers 在调用 [`chunk_gated_delta_rule`](https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L585-L595) 时显式传入了 `use_qk_l2norm_in_kernel=True`。当 [Transformers 选用 FLA](https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L496) 并走到上述 Triton 实现时，即使开启了 PyTorch 的确定性模式，重放时仍有可能因为 Autotuning 选中了不同的配置而产生梯度差异。[Kimi Linear 的官方实现](https://huggingface.co/moonshotai/Kimi-Linear-48B-A3B-Instruct/blob/main/modeling_kimi.py) 在调用 FLA 的 `chunk_kda` 时也开启了 Q、K 归一化。
+
+在 Megatron 里，即使使用相同的训练参数，框架版本也会影响结果。以 Gated DeltaNet 为例，在 Megatron Core 0.19.0 中，开启 `--deterministic-mode` 后，[Gated Delta Rule 的主体计算](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/gdn.py#L59-L62) 已经切换到了 PyTorch 实现。但在进入这一步之前，[Q 和 K 的归一化](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/common.py#L410-L411) 仍然调用了 FLA 的 L2Norm。
+
+在 [Megatron Core 0.20.0](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.20.0/megatron/core/ssm/gated_delta_net/common.py#L477-L479) 中，确定性模式下的 Q、K 归一化也改用了 [PyTorch 实现](https://github.com/NVIDIA/Megatron-LM/blob/a98aed553e25b4e86c59f50be54ac0ea4227b442/megatron/core/ssm/gated_delta_net/common.py#L59-L87)，从而避开了 FLA 的 L2Norm Autotuning。
+
+```python
+if self.use_qk_l2norm:
+    normalize = torch_l2norm if self.config.deterministic_mode else l2norm
+    query_key = normalize(query_key.contiguous())
+```
+
+那么，我们能否直接在 FLA 内部解决这个问题，同时保留 Triton Kernel 的执行效率？
 
 ## 如何修复这一问题，并为L2Norm设计确定性的内核启动策略？
 
@@ -263,3 +277,5 @@ num_warps = min(8, max(1, BT * BD // 256))
 ## 总结
 
 我们在尝试精确复现一次预训练实验时，发现现有FLA中的L2Norm算子存在多次同配置实验无法精确复现的问题。我们尝试复现并修复了这个问题，并证明我们的修复方案有效，且不引入额外的误差和显著的时间开销。
+
+我们已向 FLA 提交了这项修复，详见 [PR #2158](https://github.com/fla-org/flash-linear-attention/pull/2158)。

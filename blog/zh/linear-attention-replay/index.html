@@ -66,7 +66,7 @@
 
 <p class="post-meta">
   <time datetime="2026-12-15T00:00:00+08:00">2026-12-15</time>
-  · 约 16 分钟
+  · 约 17 分钟
 
   <span class="language-link"> · <a lang="en" hreflang="en" href="../../../blog/2026/linear-attention-replay/index.html">English</a></span>
   ·
@@ -356,16 +356,23 @@
       <td>Kimi Linear</td>
       <td>Kimi Delta Attention</td>
     </tr>
-    <tr>
-      <td>RWKV-7</td>
-      <td>RWKV-7 Attention</td>
-    </tr>
-    <tr>
-      <td>YOCO（FLA 实现）</td>
-      <td>Gated DeltaNet self-decoder</td>
-    </tr>
   </tbody>
 </table></div>
+
+<p>实际训练中会不会遇到这个问题，取决于训练框架最终调用了哪一份 L2Norm 实现。如果我们直接用 FLA 提供的 Attention Layer 搭建模型，表中大部分组件在默认训练配置下都会调用这份 L2Norm。</p>
+
+<p>以 Qwen3.5 为例，Hugging Face Transformers 在调用 <a href="https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L585-L595"><code class="language-plaintext highlighter-rouge">chunk_gated_delta_rule</code></a> 时显式传入了 <code class="language-plaintext highlighter-rouge">use_qk_l2norm_in_kernel=True</code>。当 <a href="https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L496">Transformers 选用 FLA</a> 并走到上述 Triton 实现时，即使开启了 PyTorch 的确定性模式，重放时仍有可能因为 Autotuning 选中了不同的配置而产生梯度差异。<a href="https://huggingface.co/moonshotai/Kimi-Linear-48B-A3B-Instruct/blob/main/modeling_kimi.py">Kimi Linear 的官方实现</a> 在调用 FLA 的 <code class="language-plaintext highlighter-rouge">chunk_kda</code> 时也开启了 Q、K 归一化。</p>
+
+<p>在 Megatron 里，即使使用相同的训练参数，框架版本也会影响结果。以 Gated DeltaNet 为例，在 Megatron Core 0.19.0 中，开启 <code class="language-plaintext highlighter-rouge">--deterministic-mode</code> 后，<a href="https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/gdn.py#L59-L62">Gated Delta Rule 的主体计算</a> 已经切换到了 PyTorch 实现。但在进入这一步之前，<a href="https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/common.py#L410-L411">Q 和 K 的归一化</a> 仍然调用了 FLA 的 L2Norm。</p>
+
+<p>在 <a href="https://github.com/NVIDIA/Megatron-LM/blob/core_v0.20.0/megatron/core/ssm/gated_delta_net/common.py#L477-L479">Megatron Core 0.20.0</a> 中，确定性模式下的 Q、K 归一化也改用了 <a href="https://github.com/NVIDIA/Megatron-LM/blob/a98aed553e25b4e86c59f50be54ac0ea4227b442/megatron/core/ssm/gated_delta_net/common.py#L59-L87">PyTorch 实现</a>，从而避开了 FLA 的 L2Norm Autotuning。</p>
+
+<div class="language-python highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">if</span> <span class="n">self</span><span class="p">.</span><span class="n">use_qk_l2norm</span><span class="p">:</span>
+    <span class="n">normalize</span> <span class="o">=</span> <span class="n">torch_l2norm</span> <span class="k">if</span> <span class="n">self</span><span class="p">.</span><span class="n">config</span><span class="p">.</span><span class="n">deterministic_mode</span> <span class="k">else</span> <span class="n">l2norm</span>
+    <span class="n">query_key</span> <span class="o">=</span> <span class="nf">normalize</span><span class="p">(</span><span class="n">query_key</span><span class="p">.</span><span class="nf">contiguous</span><span class="p">())</span>
+</code></pre></div></div>
+
+<p>那么，我们能否直接在 FLA 内部解决这个问题，同时保留 Triton Kernel 的执行效率？</p>
 
 <h2 id="如何修复这一问题并为l2norm设计确定性的内核启动策略">如何修复这一问题，并为L2Norm设计确定性的内核启动策略？</h2>
 
@@ -727,6 +734,8 @@
 <h2 id="总结">总结</h2>
 
 <p>我们在尝试精确复现一次预训练实验时，发现现有FLA中的L2Norm算子存在多次同配置实验无法精确复现的问题。我们尝试复现并修复了这个问题，并证明我们的修复方案有效，且不引入额外的误差和显著的时间开销。</p>
+
+<p>我们已向 FLA 提交了这项修复，详见 <a href="https://github.com/fla-org/flash-linear-attention/pull/2158">PR #2158</a>。</p>
 </div>
 
 

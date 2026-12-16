@@ -114,8 +114,22 @@ Some open-source models may also be affected.
 | Qwen3.5 | Gated DeltaNet  |
 | Qwen3.5-MoE | Gated DeltaNet  |
 | Kimi Linear | Kimi Delta Attention  |
-| RWKV-7 | RWKV-7 Attention|
-| YOCO (FLA implementation) | Gated DeltaNet self-decoder |
+
+Whether we encounter this issue in practice depends on which L2Norm implementation the training framework calls. When we build a model directly from FLA’s attention layers, most of the components listed above use this L2Norm implementation under their default training settings.
+
+Take Qwen3.5 as an example. Hugging Face Transformers explicitly sets `use_qk_l2norm_in_kernel=True` when calling [`chunk_gated_delta_rule`](https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L585-L595). When [Transformers selects FLA](https://github.com/huggingface/transformers/blob/v5.4.0/src/transformers/models/qwen3_5/modeling_qwen3_5.py#L496) and the call reaches the Triton implementation described above, autotuning can still select a different configuration during replay and produce different gradients, even with PyTorch’s deterministic mode enabled. The [official Kimi Linear implementation](https://huggingface.co/moonshotai/Kimi-Linear-48B-A3B-Instruct/blob/main/modeling_kimi.py) also enables Q and K normalization when calling FLA’s `chunk_kda`.
+
+In Megatron, even the framework version matters. For Gated DeltaNet in Megatron Core 0.19.0, enabling `--deterministic-mode` switches the [Gated Delta Rule computation](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/gdn.py#L59-L62) to PyTorch. But before that computation begins, Megatron still calls FLA’s L2Norm to [normalize Q and K](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.19.0/megatron/core/ssm/gated_delta_net/common.py#L410-L411).
+
+In [Megatron Core 0.20.0](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.20.0/megatron/core/ssm/gated_delta_net/common.py#L477-L479), deterministic mode also switches Q and K normalization to a [PyTorch implementation](https://github.com/NVIDIA/Megatron-LM/blob/a98aed553e25b4e86c59f50be54ac0ea4227b442/megatron/core/ssm/gated_delta_net/common.py#L59-L87), bypassing FLA’s L2Norm autotuning.
+
+```python
+if self.use_qk_l2norm:
+    normalize = torch_l2norm if self.config.deterministic_mode else l2norm
+    query_key = normalize(query_key.contiguous())
+```
+
+Could we solve this problem directly in FLA while preserving the performance of the Triton kernel?
 
 ## How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?
 
@@ -263,3 +277,5 @@ When we first investigated the loss spike, the gradients already differed at the
 ## Summary
 
 While trying to reproduce a pretraining experiment exactly, we found that FLA’s existing L2Norm operator could produce different results across runs with the same settings. We reproduced and fixed the issue and showed that the fix worked without introducing additional error or significant runtime overhead.
+
+We’ve submitted this fix to FLA in [PR #2158](https://github.com/fla-org/flash-linear-attention/pull/2158).
