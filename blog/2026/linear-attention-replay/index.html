@@ -10,7 +10,7 @@
 <meta name="author" content="Yizhou Lu">
 <link rel="canonical" href="https://fduleolu.github.io/blog/2026/linear-attention-replay/">
 <link rel="icon" href="../../../assets/img/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../../../assets/css/site.css?v=4">
+<link rel="stylesheet" href="../../../assets/css/site.css?v=8">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Why Your Linear Attention Experiments Might Not Be Exactly Reproducible · Yizhou Lu">
 <meta property="og:description" content="When we replayed a pretraining run, the gradients differed at the bit level even with deterministic mode on and the data and training recipe unchanged.">
@@ -44,7 +44,7 @@
       Contents
     </summary>
     <div role="navigation" aria-labelledby="toc-label">
-      <ul><li class="toc-level-2"><a href="#the-loss-spike-that-disappeared">The Loss Spike That Disappeared</a></li><li class="toc-level-2"><a href="#why-does-this-lead-to-different-gradients-in-the-backward-pass">Why Does This Lead to Different Gradients in the Backward Pass?</a></li><li class="toc-level-2"><a href="#how-can-we-fix-this-and-design-a-deterministic-kernel-launch-policy-for-l2norm">How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?</a></li><li class="toc-level-2"><a href="#verifying-the-fix-and-measuring-its-impact-on-performance">Verifying the Fix and Measuring Its Impact on Performance</a></li><li class="toc-level-3"><a href="#determinism">Determinism</a></li><li class="toc-level-3"><a href="#numerical-accuracy">Numerical Accuracy</a></li><li class="toc-level-3"><a href="#performance">Performance</a></li><li class="toc-level-2"><a href="#summary">Summary</a></li></ul>
+      <ul><li class="toc-level-2"><a href="#the-loss-spike-that-disappeared">The Loss Spike That Disappeared</a></li><li class="toc-level-2"><a href="#why-does-this-lead-to-different-gradients-in-the-backward-pass">Why Does This Lead to Different Gradients in the Backward Pass?</a></li><li class="toc-level-2"><a href="#how-can-we-fix-this-and-design-a-deterministic-kernel-launch-policy-for-l2norm">How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?</a></li><li class="toc-level-2"><a href="#verifying-the-fix-and-measuring-its-impact-on-performance">Verifying the Fix and Measuring Its Impact on Performance</a></li><li class="toc-level-3"><a href="#determinism">Determinism</a></li><li class="toc-level-3"><a href="#numerical-accuracy">Numerical Accuracy</a></li><li class="toc-level-3"><a href="#performance">Performance</a></li><li class="toc-level-3"><a href="#exact-replay-in-large-scale-pretraining">Exact Replay in Large-Scale Pretraining</a></li><li class="toc-level-2"><a href="#summary">Summary</a></li></ul>
     </div>
   </details>
   <script defer src="../../../assets/js/post-toc.js"></script>
@@ -66,7 +66,7 @@
 
 <p class="post-meta">
   <time datetime="2026-12-15T00:00:00+08:00">2026-12-15</time>
-  · 9 min read
+  · 10 min read
 
   <span class="language-link"> · <a lang="zh-CN" hreflang="zh-CN" href="../../../blog/zh/linear-attention-replay/index.html">中文版</a></span>
   ·
@@ -93,44 +93,44 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p>The gradients already differed before the first <code class="language-plaintext highlighter-rouge">optimizer.step()</code>. Since the per-token losses at the first step were identical in both runs, we focused on the backward pass. During the first backward pass, we observed a gradient discrepancy in the last linear attention block. We broke down the parameter gradients within that block and checked whether they matched for each component.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Parameter path</th>
-      <th>Did the gradients match?</th>
+      <th style="text-align: center">Did the gradients match?</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td>Output projection</td>
-      <td>✅</td>
+      <td style="text-align: center">✅</td>
     </tr>
     <tr>
       <td>Output gate</td>
-      <td>✅</td>
+      <td style="text-align: center">✅</td>
     </tr>
     <tr>
       <td>V projection</td>
-      <td>✅</td>
+      <td style="text-align: center">✅</td>
     </tr>
     <tr>
       <td>Other gating parameters</td>
-      <td>✅</td>
+      <td style="text-align: center">✅</td>
     </tr>
     <tr>
       <td><strong>Q projection</strong></td>
-      <td>❌</td>
+      <td style="text-align: center">❌</td>
     </tr>
     <tr>
       <td><strong>K projection</strong></td>
-      <td>❌</td>
+      <td style="text-align: center">❌</td>
     </tr>
     <tr>
       <td><strong>Short convolutions for Q and K</strong></td>
-      <td>❌</td>
+      <td style="text-align: center">❌</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p>The gradients differed for both Q and K but matched for V. That made L2Norm, which both Q and K pass through, our prime suspect.</p>
 
@@ -165,40 +165,40 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p>Why would the two runs use different configurations? Autotuning benchmarks a predefined set of configurations and picks the fastest one. Even on the same GPU, differences in runtime conditions and timing noise can cause the measurements to fluctuate between independent runs. When several candidates are close in performance, small fluctuations can change their ranking and lead to different choices across runs. We inspected the timing cache generated by Triton autotuning and found that the measurements varied across four runs on the same GPU.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Configuration</th>
-      <th>Run 1</th>
-      <th>Run 2</th>
-      <th>Run 3</th>
-      <th>Run 4</th>
+      <th style="text-align: right">Run 1</th>
+      <th style="text-align: right">Run 2</th>
+      <th style="text-align: right">Run 3</th>
+      <th style="text-align: right">Run 4</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td>BT=16, W=8</td>
-      <td><strong>5.984</strong></td>
-      <td><strong>5.952</strong></td>
-      <td>6.144</td>
-      <td>6.176</td>
+      <td style="text-align: right"><strong>5.984</strong></td>
+      <td style="text-align: right"><strong>5.952</strong></td>
+      <td style="text-align: right">6.144</td>
+      <td style="text-align: right">6.176</td>
     </tr>
     <tr>
       <td>BT=8, W=8</td>
-      <td>6.144</td>
-      <td>5.984</td>
-      <td>6.080</td>
-      <td><strong>5.984</strong></td>
+      <td style="text-align: right">6.144</td>
+      <td style="text-align: right">5.984</td>
+      <td style="text-align: right">6.080</td>
+      <td style="text-align: right"><strong>5.984</strong></td>
     </tr>
     <tr>
       <td>BT=16, W=16</td>
-      <td>6.016</td>
-      <td>6.144</td>
-      <td><strong>6.016</strong></td>
-      <td>6.016</td>
+      <td style="text-align: right">6.016</td>
+      <td style="text-align: right">6.144</td>
+      <td style="text-align: right"><strong>6.016</strong></td>
+      <td style="text-align: right">6.016</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <blockquote>
   <p><em>Kernel latency (μs) for different configurations across four runs on the same GPU</em></p>
@@ -214,7 +214,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p><strong>Group 1. Direct calls within attention operators</strong></p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Component</th>
@@ -274,11 +274,11 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td>Training and decoding paths</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p><strong>Group 2. Indirect calls through other attention mechanisms</strong></p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Component</th>
@@ -299,11 +299,11 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td>GSA2 → Gated Oja Rule 2 / GDN2 → L2Norm</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p><strong>Group 3. Direct calls to L2Norm from Python</strong></p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Component</th>
@@ -328,11 +328,11 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td><code class="language-plaintext highlighter-rouge">fuse_norm=True</code>, enabled by default in the model configuration</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p>Some open-source models may also be affected.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Model</th>
@@ -365,7 +365,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td>Gated DeltaNet self-decoder</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <h2 id="how-can-we-fix-this-and-design-a-deterministic-kernel-launch-policy-for-l2norm">How Can We Fix This and Design a Deterministic Kernel Launch Policy for L2Norm?</h2>
 
@@ -387,7 +387,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p>It also provides two different kernels based on the input width D.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Input width</th>
@@ -407,7 +407,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td>Processes one row at a time</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p>Our goal was for each tile to process roughly the same number of elements. We round the input width up to a power of 2 to obtain BD. If we hold BT fixed, the number of elements per tile grows linearly with the input width, which can put considerable pressure on registers. We therefore aim for</p>
 
@@ -426,88 +426,88 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p>Our heuristic produces the following configurations.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
-      <th>D</th>
-      <th>BD</th>
-      <th>BT</th>
-      <th>Elements per tile</th>
-      <th>num_warps</th>
+      <th style="text-align: right">D</th>
+      <th style="text-align: right">BD</th>
+      <th style="text-align: right">BT</th>
+      <th style="text-align: right">Elements per tile</th>
+      <th style="text-align: right">num_warps</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>8</td>
-      <td>8</td>
-      <td>128</td>
-      <td>1024</td>
-      <td>4</td>
+      <td style="text-align: right">8</td>
+      <td style="text-align: right">8</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">1024</td>
+      <td style="text-align: right">4</td>
     </tr>
     <tr>
-      <td>16</td>
-      <td>16</td>
-      <td>128</td>
-      <td>2048</td>
-      <td>8</td>
+      <td style="text-align: right">16</td>
+      <td style="text-align: right">16</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">2048</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>32</td>
-      <td>32</td>
-      <td>128</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">32</td>
+      <td style="text-align: right">32</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>64</td>
-      <td>64</td>
-      <td>64</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">64</td>
+      <td style="text-align: right">64</td>
+      <td style="text-align: right">64</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>96</td>
-      <td>128</td>
-      <td>32</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">96</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">32</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>128</td>
-      <td>128</td>
-      <td>32</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">128</td>
+      <td style="text-align: right">32</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>256</td>
-      <td>256</td>
-      <td>16</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">256</td>
+      <td style="text-align: right">256</td>
+      <td style="text-align: right">16</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>512</td>
-      <td>512</td>
-      <td>8</td>
-      <td>4096</td>
-      <td>8</td>
+      <td style="text-align: right">512</td>
+      <td style="text-align: right">512</td>
+      <td style="text-align: right">8</td>
+      <td style="text-align: right">4096</td>
+      <td style="text-align: right">8</td>
     </tr>
     <tr>
-      <td>1024</td>
-      <td>1024</td>
-      <td>1</td>
-      <td>1024</td>
-      <td>4</td>
+      <td style="text-align: right">1024</td>
+      <td style="text-align: right">1024</td>
+      <td style="text-align: right">1</td>
+      <td style="text-align: right">1024</td>
+      <td style="text-align: right">4</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <h2 id="verifying-the-fix-and-measuring-its-impact-on-performance">Verifying the Fix and Measuring Its Impact on Performance</h2>
 
 <p>We used synthetic inputs on a single NVIDIA H100 GPU to evaluate the determinism, numerical correctness, and performance of the L2Norm operator.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Environment</th>
@@ -552,13 +552,13 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td><span class="math">10<sup>−6</sup></span></td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <h3 id="determinism">Determinism</h3>
 
 <p>We designed two controlled experiments to test determinism in the forward and backward passes separately.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th> </th>
@@ -608,15 +608,45 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td>Bitwise equality</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p>We supplied different candidate configurations to two independent processes through FLA’s configuration files to simulate different autotuning histories.</p>
 
 <p>In Experiment A, each process computed its own forward results. In Experiment B, we generated the inputs to the backward pass using a common FP32 reference computation and cast the normalized output to the precision under test. This eliminated the effect of differences in the forward pass.</p>
 
-<figure>
-  <a href="../../../assets/blog/linear-attention-replay/replay.png"><img src="../../../assets/blog/linear-attention-replay/replay.png" width="2484" height="650" alt="Mismatch counts before and after the fix for full replay and isolated backward replay." /></a>
-</figure>
+<div class="table-scroll"><table class="replay-results" id="replay-results">
+  <caption>Number of L2Norm elements that differ bitwise between two processes with deterministic mode enabled.</caption>
+  <colgroup span="1"></colgroup>
+  <colgroup span="3"></colgroup>
+  <colgroup span="3"></colgroup>
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">Version</th>
+      <th scope="colgroup" colspan="3">Full replay (FP32)</th>
+      <th scope="colgroup" colspan="3">Isolated backward (<i>dx</i>)</th>
+    </tr>
+    <tr>
+      <th scope="col">Output (<i>y</i>)</th>
+      <th scope="col">Inv.&nbsp;norm (<i>r</i>)</th>
+      <th scope="col">Gradient (<i>dx</i>)</th>
+      <th scope="col">BF16</th>
+      <th scope="col">FP16</th>
+      <th scope="col">FP32</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">Baseline</th>
+      <td>8,742</td><td>141</td><td>17,490</td>
+      <td>5</td><td>46</td><td>175,686</td>
+    </tr>
+    <tr>
+      <th scope="row">Patched</th>
+      <td><strong>0</strong></td><td><strong>0</strong></td><td><strong>0</strong></td>
+      <td><strong>0</strong></td><td><strong>0</strong></td><td><strong>0</strong></td>
+    </tr>
+  </tbody>
+</table></div>
 
 <p>The results show that our fix made the backward pass consistent across runs.</p>
 
@@ -624,7 +654,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
 
 <p>We tested the numerical accuracy of the new operator.</p>
 
-<table>
+<div class="table-scroll"><table>
   <thead>
     <tr>
       <th>Test</th>
@@ -653,7 +683,7 @@ When we replayed a pretraining run, the gradients differed at the bit level even
       <td style="text-align: right">84/85</td>
     </tr>
   </tbody>
-</table>
+</table></div>
 
 <p>The only accuracy check that failed was for the BF16 input gradient at a width of 1. The original and modified implementations produced the same error, so we observed no new differences in numerical accuracy attributable to the change within the scope of our tests.</p>
 
@@ -670,15 +700,29 @@ When we replayed a pretraining run, the gradients differed at the bit level even
   <li>We alternated the execution order over three independent rounds of timing and took the median of the three per-round medians.</li>
 </ul>
 
-<figure>
-  <a href="../../../assets/blog/linear-attention-replay/latency.png"><img src="../../../assets/blog/linear-attention-replay/latency.png" width="2484" height="1698" alt="Relative latency changes for 16 combinations of input shape and precision." /></a>
+<figure id="latency">
+  <a href="../../../assets/blog/linear-attention-replay/latency-en.svg"><img src="../../../assets/blog/linear-attention-replay/latency-en.svg" width="960" height="612" alt="Latency changes for 16 input shapes and precisions range from −34.99% for BF16 at 8,192 × 513 to +7.51% for FP32 at 2,049 × 3." /></a>
+  <figcaption><strong>Figure 1.</strong> Change in combined L2Norm forward and backward latency relative to the baseline during CUDA Graph replay on an H100 with deterministic mode enabled. The shaded band marks ±1%.</figcaption>
 </figure>
 
 <p>In 9 of the 16 tests, the change in latency was within ±1%. Across all tests, the median relative change in latency was +0.05%, with changes ranging from −34.99% to +7.51%.</p>
 
 <p>With deterministic mode disabled, latency changes were within ±1% in all 16 CUDA Graph tests.</p>
 
-<p>These results show that the heuristic largely preserved the performance of the original operator on the hardware and inputs we tested. Training throughput for the full model still needs to be evaluated separately.</p>
+<p>These results show that the heuristic largely preserved the performance of the original operator on the hardware and inputs we tested.</p>
+
+<h3 id="exact-replay-in-large-scale-pretraining">Exact Replay in Large-Scale Pretraining</h3>
+
+<p>To test whether the fix made the training trajectory exactly reproducible, we enabled deterministic mode in a large-scale pretraining run and replayed the same segment several times. At each step, we compared the loss from each replay with that of the original run.</p>
+
+<p>Before the fix, the losses matched at step 2005 and began to differ at step 2006 (Figure 2). After the fix, the losses matched exactly at every step across all replays.</p>
+
+<figure id="replay-loss">
+  <a href="../../../assets/blog/linear-attention-replay/replay-loss-en.svg"><img src="../../../assets/blog/linear-attention-replay/replay-loss-en.svg" width="960" height="600" alt="Before the fix, the absolute loss difference peaked at about 2.72 × 10⁻⁵ at step 2008. After the fix, it was zero at every step from 2005 to 2012." /></a>
+  <figcaption><strong>Figure 2.</strong> Absolute difference in loss between the original run and replay at each step of large-scale pretraining. Deterministic mode was enabled both before and after the fix.</figcaption>
+</figure>
+
+<p>When we first investigated the loss spike, the gradients already differed at the first step even though the losses matched. We therefore checked the forward activations and backward gradients as well. After the fix, both matched exactly at every step across independent runs.</p>
 
 <h2 id="summary">Summary</h2>
 

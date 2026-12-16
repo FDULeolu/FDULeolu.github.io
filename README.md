@@ -43,6 +43,7 @@ math: false
 
 - `selected: true` 会将文章同时列入 Selected Notes 和 All Posts。首页自动列出最新 5 篇。
 - `lang` 可用 `zh-CN` 或 `en`。不写摘要时，目录会截取首段。阅读时间根据中英文长度估算。
+- 文章中的 Markdown 表格自动使用三线表样式。需要分组表头时可用 HTML，参考两版文章共用的 `_includes/linear-attention-replay.liquid`。
 - 双语文章的英文原文放在 `_posts/YYYY-MM-DD-slug.md`，中文译文放在 `_translations/slug.md`。两份文件使用相同的 `translation_key: slug` 和 `date`，分别设置 `lang: en` 和 `lang: zh-CN`。列表只收录英文原文，并提供中文入口。
 - `math: true` 会按需从 CDN 加载 MathJax。行内公式用 `$$x^2$$`，块级公式单独成段。首次排版公式需要联网。
 - 将未准备公开的草稿放在仓库外。按分支根目录发布时，Markdown 源文件也可能公开。

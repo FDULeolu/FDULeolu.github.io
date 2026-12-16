@@ -17,7 +17,7 @@ translation_key: linear-attention-replay
 我们发现梯度在第一个 `optimizer.step()` 前就已经不同了。由于第一步逐token loss在两次训练中一致，所以我们将排查重点放到了反向中。我们在第一次反向传播的倒数第一个Linear attention block观察到了梯度的差异。因此我们拆开了这个Linear attention block内部的参数梯度，对比各个组件的梯度是否一致
 
 | 参数路径              | 梯度是否一致 |
-| ----------------- | ------ |
+| ----------------- | :----: |
 | Output projection | ✅      |
 | Output gate       | ✅      |
 | V projection      | ✅      |
@@ -62,7 +62,7 @@ tl.sum(b_dy * b_y, 1)
 那么为什么两次使用的配置会发生不一致？这是因为autotune会对各种预先给定的配置进行测速，选择测速最优的那个。在两次独立的run时，即使在同一张 GPU 上，不同运行期间的实际执行状态和计时噪声也可能造成测速结果的波动。当多个候选配置的性能十分接近时，这些微小的波动就可能改变候选配置的排名，进而在不同的run里选择了不一样的配置。我们查看了Triton autotune生成的测速缓存，发现在同一张GPU上，四次测速的结果存在差异
 
 | Configuration | Run 1     | Run 2     | Run 3     | Run 4     |
-| ------------- | --------- | --------- | --------- | --------- |
+| ------------- | --------: | --------: | --------: | --------: |
 | BT=16, W=8    | **5.984** | **5.952** | 6.144     | 6.176     |
 | BT=8, W=8     | 6.144     | 5.984     | 6.080     | **5.984** |
 | BT=16, W=16   | 6.016     | 6.144     | **6.016** | 6.016     |
@@ -161,7 +161,7 @@ num_warps = min(8, max(1, BT * BD // 256))
 最终经过我们的启发式规则，可以生成配置表
 
 | D    | BD   | BT  | Tile 元素数 | num_warps |
-| ---- | ---- | --- | -------- | --------- |
+| ---: | ---: | ---: | -------: | --------: |
 | 8    | 8    | 128 | 1024     | 4         |
 | 16   | 16   | 128 | 2048     | 8         |
 | 32   | 32   | 128 | 4096     | 8         |
@@ -207,9 +207,7 @@ num_warps = min(8, max(1, BT * BD // 256))
 
 实验 A 允许两个进程分别计算自己的前向结果。实验 B 使用统一的 FP32 参考计算生成反向输入，并将归一化输出转换到被测精度，从而排除前向计算差异的影响。
 
-<figure>
-  <a href="../../../assets/blog/linear-attention-replay/replay.png"><img src="../../../assets/blog/linear-attention-replay/replay.png" width="2484" height="650" alt="完整前后向重放和独立反向重放中，修复前后的不一致元素数。"></a>
-</figure>
+{% include linear-attention-replay.liquid %}
 
 实验结果说明之前我们的修复成功实现了反向在多次run中的一致性。
 
@@ -238,15 +236,29 @@ num_warps = min(8, max(1, BT * BD // 256))
 - 两个实现均完成预热，排除首次编译和调优开销。
 - 交替改变执行顺序，共进行三轮独立测速，对每轮中位数再次取中位数。
 
-<figure>
-  <a href="../../../assets/blog/linear-attention-replay/latency.png"><img src="../../../assets/blog/linear-attention-replay/latency.png" width="2484" height="1698" alt="16 组不同输入形状和数据精度下的相对延迟变化。"></a>
+<figure id="latency">
+  <a href="../../../assets/blog/linear-attention-replay/latency-zh.svg"><img src="../../../assets/blog/linear-attention-replay/latency-zh.svg" width="960" height="612" alt="16 组输入形状和精度的延迟变化范围为 −34.99%（BF16，8,192 × 513）至 +7.51%（FP32，2,049 × 3）。"></a>
+  <figcaption><strong>图 1.</strong> 在一块 H100 上开启确定性模式，用 CUDA Graph 回放测量 L2Norm 前向和反向传播的总延迟。图中为相对原始实现的变化，阴影表示 ±1% 的范围。</figcaption>
 </figure>
 
 在 16 组测试中，9 组延迟变化位于 ±1% 以内，所有测试的相对延迟变化中位数为 +0.05%，范围为 −34.99% 到 +7.51%。
 
 关闭确定性模式后，全部 16 组 CUDA Graph 测试的延迟变化均位于 ±1% 以内。
 
-这些结果表明，在测试的硬件及输入范围内，该启发式策略基本保留了原始算子的执行效率。完整模型的训练吞吐仍需单独评估。
+这些结果表明，在测试的硬件及输入范围内，该启发式策略基本保留了原始算子的执行效率。
+
+### 大规模预训练中的精确复现
+
+为了验证修复后能否精确复现训练轨迹，我们在一次大规模预训练中开启了确定性模式（deterministic mode），多次重放同一段训练，并逐步对比重放与原始训练的 loss。
+
+如图 2 所示，修复前，原始训练和重放的 loss 在第 2005 步相同，从第 2006 步开始出现差异。修复后，每次重放都精确复现了原始训练中每一步的 loss。
+
+<figure id="replay-loss">
+  <a href="../../../assets/blog/linear-attention-replay/replay-loss-zh.svg"><img src="../../../assets/blog/linear-attention-replay/replay-loss-zh.svg" width="960" height="600" alt="修复前，loss 绝对差在第 2008 步达到峰值，约为 2.72 × 10⁻⁵。修复后，第 2005 至 2012 步的差值均为零。"></a>
+  <figcaption><strong>图 2.</strong> 大规模预训练中，原始训练与重放在每一步的 loss 绝对差。修复前后均开启了确定性模式。</figcaption>
+</figure>
+
+最初排查 loss spike 时，我们发现，尽管第一步的 loss 完全相同，反向梯度却已经出现了差异。因此，这次我们还逐步核对了前向激活和反向梯度。修复后，多次独立运行中每一步的前向激活和反向梯度均完全一致。
 
 ## 总结
 

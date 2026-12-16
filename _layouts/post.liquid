@@ -6,7 +6,7 @@ layout: default
     <h1>{{ page.title | escape }}</h1>
     {% include post_meta.liquid post=page archive='../../index.html' %}
   </header>
-  <div class="prose">{{ content }}</div>
+  <div class="prose">{{ content | replace: '<table', '<div class="table-scroll"><table' | replace: '</table>', '</table></div>' }}</div>
   {% assign primary = page %}
   {% if page.collection == 'translations' %}
     {% assign primary = site.posts | where: "translation_key", page.translation_key | first %}

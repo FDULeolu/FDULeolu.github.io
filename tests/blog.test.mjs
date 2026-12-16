@@ -27,7 +27,8 @@ for (let i = 1; i <= 6; i++) {
     ...(i === 5 ? ['translation_key: note-5'] : []),
     'tags: ' + (zh ? '[scaling, 训练]' : '[scaling, machine-learning]'),
     '---', '', '## Heading', '', 'Text with **emphasis** and a [link](https://example.org/).',
-    '', '~~~', 'a = 1', '', 'b = 2', '~~~', '', '### 细节', '', '## Heading', ''
+    '', '~~~', 'a = 1', '', 'b = 2', '~~~', '', '### 细节',
+    '', '| Name | Value |', '|---|---:|', '| Test | 42 |', '', '## Heading', ''
   ].join('\n'));
 }
 mkdirSync(join(dir, '_translations'));
@@ -56,6 +57,7 @@ assert.match(note, /Older · Layout test 3/);
 assert.match(note, /Newer · Layout test 5/);
 assert.match(note, /a = 1\n\nb = 2/);
 assert.match(note, /<strong>emphasis<\/strong>/);
+assert.match(note, /<div class="table-scroll"><table>[^]*?<thead>[^]*?text-align: right">42<\/td>[^]*?<\/table><\/div>/);
 assert.match(note, /<li class="toc-level-3"><a href="#细节">细节<\/a>/);
 assert.match(note, /href="#heading-1">Heading<\/a>/);
 assert.doesNotMatch(read('blog/zh/note-5/index.html'), /post-toc/);

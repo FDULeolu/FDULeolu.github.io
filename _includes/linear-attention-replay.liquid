@@ -1,0 +1,33 @@
+<table class="replay-results" id="replay-results">
+  <caption>{% if page.lang == 'zh-CN' %}开启确定性模式后，两个进程的 L2Norm 结果中逐位不一致的元素数。{% else %}Number of L2Norm elements that differ bitwise between two processes with deterministic mode enabled.{% endif %}</caption>
+  <colgroup span="1"></colgroup>
+  <colgroup span="3"></colgroup>
+  <colgroup span="3"></colgroup>
+  <thead>
+    <tr>
+      <th scope="col" rowspan="2">{% if page.lang == 'zh-CN' %}实现{% else %}Version{% endif %}</th>
+      <th scope="colgroup" colspan="3">{% if page.lang == 'zh-CN' %}完整前后向重放（FP32）{% else %}Full replay (FP32){% endif %}</th>
+      <th scope="colgroup" colspan="3">{% if page.lang == 'zh-CN' %}独立反向重放（<i>dx</i>）{% else %}Isolated backward (<i>dx</i>){% endif %}</th>
+    </tr>
+    <tr>
+      <th scope="col">{% if page.lang == 'zh-CN' %}输出{% else %}Output{% endif %} (<i>y</i>)</th>
+      <th scope="col">{% if page.lang == 'zh-CN' %}逆范数{% else %}Inv.&nbsp;norm{% endif %} (<i>r</i>)</th>
+      <th scope="col">{% if page.lang == 'zh-CN' %}梯度{% else %}Gradient{% endif %} (<i>dx</i>)</th>
+      <th scope="col">BF16</th>
+      <th scope="col">FP16</th>
+      <th scope="col">FP32</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">{% if page.lang == 'zh-CN' %}修复前{% else %}Baseline{% endif %}</th>
+      <td>8,742</td><td>141</td><td>17,490</td>
+      <td>5</td><td>46</td><td>175,686</td>
+    </tr>
+    <tr>
+      <th scope="row">{% if page.lang == 'zh-CN' %}修复后{% else %}Patched{% endif %}</th>
+      <td><strong>0</strong></td><td><strong>0</strong></td><td><strong>0</strong></td>
+      <td><strong>0</strong></td><td><strong>0</strong></td><td><strong>0</strong></td>
+    </tr>
+  </tbody>
+</table>
