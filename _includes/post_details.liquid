@@ -13,12 +13,12 @@
     {%- assign translated_post = other -%}
     {%- assign label = '中文版' -%}
   {%- endif -%}
-  {%- if other -%}
-    <span class="language-link"> · <a lang="{{ other.lang }}" hreflang="{{ other.lang }}" href="{{ include.prefix }}{{ other.url | remove_first: '/' }}index.html">{{ label }}</a></span>
-  {%- endif -%}
 {%- endif -%}
 {% if site.goatcounter %}
   <span class="post-views note" hidden data-post-path="{{ original_post.url | escape }}"
     {% if translated_post %}data-translation-path="{{ translated_post.url | escape }}"{% endif %}
     {% if page.layout == 'post' %}data-post-title="{{ original_post.title | escape }} · {{ site.title | escape }}"{% endif %}></span>
+{% endif %}
+{% if translated_post %}
+  <span class="language-link"> · <a lang="{{ other.lang }}" hreflang="{{ other.lang }}" href="{{ include.prefix }}{{ other.url | remove_first: '/' }}index.html">{{ label }}</a></span>
 {% endif %}
