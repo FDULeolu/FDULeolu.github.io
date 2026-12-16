@@ -46,6 +46,7 @@ math: false
 - 文章中的 Markdown 表格自动使用三线表样式。需要分组表头时可用 HTML，参考两版文章共用的 `_includes/linear-attention-replay.liquid`。
 - 双语文章的英文原文放在 `_posts/YYYY-MM-DD-slug.md`，中文译文放在 `_translations/slug.md`。两份文件使用相同的 `translation_key: slug` 和 `date`，分别设置 `lang: en` 和 `lang: zh-CN`。列表只收录英文原文，并提供中文入口。
 - 阅读数按文章统计。双语版使用英文原文的路径和标题上报到 GoatCounter，保留原有中文路径的历史计数。请保持 GoatCounter 的会话去重和公开计数功能开启。页脚显示全站访问次数。
+- 页面可见时，文章阅读量和全站访问量每 10 分钟刷新一次。所有访客在同一时段共用一个查询结束日期，日期取未来值以涵盖全部历史记录。刷新只读取计数，不上报访问。实际更新速度仍取决于 GoatCounter 的缓存策略。
 - `math: true` 会按需从 CDN 加载 MathJax。行内公式用 `$$x^2$$`，块级公式单独成段。首次排版公式需要联网。
 - 将未准备公开的草稿放在仓库外。按分支根目录发布时，Markdown 源文件也可能公开。
 - 保存后运行 `./bin/build`。博客无文章时只显示空页，首页自动隐藏 Latest Posts。

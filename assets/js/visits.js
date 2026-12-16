@@ -21,10 +21,25 @@ if (visits && liveSite) {
 
 if (visits && (liveSite || preview)) {
   const zh = document.documentElement.lang === 'zh-CN';
+  const interval = 10 * 60 * 1000;
+  const day = 24 * 60 * 60 * 1000;
+  let lastSlot;
+  let timer;
 
-  async function count(path) {
+  // GoatCounter caches by date range and ignores arbitrary query parameters.
+  // Use a future end date so the range always includes all visits to date.
+  // Everyone in a UTC ten-minute slot shares one URL per counter.
+  function rangeEnd(now) {
+    const midnight = now - now % day;
+    const slotToday = Math.floor((now - midnight) / interval);
+    return new Date(midnight + (1 + slotToday) * day).toISOString().slice(0, 10);
+  }
+
+  async function count(path, end) {
     const url = visits.origin + '/counter/' + encodeURIComponent(path) + '.json';
-    const response = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
+    const options = { referrerPolicy: 'no-referrer', credentials: 'omit' };
+    let response = await fetch(url + '?end=' + end, options);
+    if (response.status === 400) response = await fetch(url, options);
     if (response.status === 404) return 0; // No visits yet for this path.
     if (!response.ok) throw new Error('Visit count unavailable');
     const data = await response.json();
@@ -34,22 +49,37 @@ if (visits && (liveSite || preview)) {
   }
 
   async function display(element, paths, format) {
+    const slot = lastSlot;
+    const end = rangeEnd(slot * interval);
     try {
-      const counts = await Promise.all(paths.map(count));
+      const counts = await Promise.all(paths.map(path => count(path, end)));
+      if (slot !== lastSlot) return;
       const total = counts.reduce((sum, n) => sum + n, 0);
       element.textContent = format(total.toLocaleString(zh ? 'zh-CN' : 'en-US'));
       element.hidden = false;
     } catch {
-      // Hide the whole counter rather than publishing a partial total.
-      element.hidden = true;
+      // Keep the last complete total, or stay hidden until the first success.
+      return;
     }
   }
 
-  display(visits, ['TOTAL'], n => '· ' + n + (n === '1' ? ' visit' : ' visits'));
-  for (const element of document.querySelectorAll('[data-post-path]')) {
-    const { postPath, translationPath } = element.dataset;
-    const paths = translationPath ? [postPath, translationPath] : [postPath];
-    if (translationPath) element.title = zh ? '中英文版合计' : 'English and Chinese editions combined';
-    display(element, paths, n => zh ? '· ' + n + ' 次阅读' : '· ' + n + (n === '1' ? ' view' : ' views'));
+  function refresh() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const now = Date.now();
+    timer = setTimeout(refresh, interval - now % interval);
+    const slot = Math.floor(now / interval);
+    if (slot === lastSlot) return;
+    lastSlot = slot;
+
+    display(visits, ['TOTAL'], n => '· ' + n + (n === '1' ? ' visit' : ' visits'));
+    for (const element of document.querySelectorAll('[data-post-path]')) {
+      const { postPath, translationPath } = element.dataset;
+      const paths = translationPath ? [postPath, translationPath] : [postPath];
+      if (translationPath) element.title = zh ? '中英文版合计' : 'English and Chinese editions combined';
+      display(element, paths, n => zh ? '· ' + n + ' 次阅读' : '· ' + n + (n === '1' ? ' view' : ' views'));
+    }
   }
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
 }
