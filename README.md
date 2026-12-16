@@ -8,7 +8,7 @@
 ## 预览
 
 直接打开根目录的 `index.html`，或在 macOS 双击 `preview.command`。
-正文、导航和历史动态都可以离线使用。访客统计只在生产域名加载。
+正文、导航和历史动态都可以离线使用。只有生产域名会上报访问。localhost 预览只读取公开计数，直接打开本地文件时不加载计数。
 
 ## 修改内容
 
@@ -45,6 +45,7 @@ math: false
 - `lang` 可用 `zh-CN` 或 `en`。不写摘要时，目录会截取首段。阅读时间根据中英文长度估算。
 - 文章中的 Markdown 表格自动使用三线表样式。需要分组表头时可用 HTML，参考两版文章共用的 `_includes/linear-attention-replay.liquid`。
 - 双语文章的英文原文放在 `_posts/YYYY-MM-DD-slug.md`，中文译文放在 `_translations/slug.md`。两份文件使用相同的 `translation_key: slug` 和 `date`，分别设置 `lang: en` 和 `lang: zh-CN`。列表只收录英文原文，并提供中文入口。
+- 阅读数按文章统计。双语版使用英文原文的路径和标题上报到 GoatCounter，保留原有中文路径的历史计数。请保持 GoatCounter 的会话去重和公开计数功能开启。页脚显示全站访问次数。
 - `math: true` 会按需从 CDN 加载 MathJax。行内公式用 `$$x^2$$`，块级公式单独成段。首次排版公式需要联网。
 - 将未准备公开的草稿放在仓库外。按分支根目录发布时，Markdown 源文件也可能公开。
 - 保存后运行 `./bin/build`。博客无文章时只显示空页，首页自动隐藏 Latest Posts。
@@ -65,6 +66,7 @@ bundle install
 node tests/parser.test.js
 node tests/verify.mjs
 node tests/blog.test.mjs
+node tests/visits.test.mjs
 ```
 
 开发时可以用 `bundle exec jekyll serve` 预览。修改 `_config.yml` 后需重启。

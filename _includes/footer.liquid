@@ -1,5 +1,6 @@
 <footer class="container">
-  <span>© {{ site.time | date: '%Y' }} {{ site.title | escape }}</span>
-  {% if site.goatcounter %}<a id="visits" href="{{ site.goatcounter }}" hidden></a>{% endif %}
+  <span>© {{ site.time | date: '%Y' }} {{ site.title | escape }}
+    {% if site.goatcounter %}<a id="visits" href="{{ site.goatcounter }}" lang="en" title="Total site visits" hidden></a>{% endif %}
+  </span>
   <a href="#top">Back to top</a>
 </footer>

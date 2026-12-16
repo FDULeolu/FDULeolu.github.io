@@ -46,12 +46,20 @@ assert.equal(blog.match(/class="post-entry"/g).length, 6);
 for (const page of [home, blog]) {
   assert.match(page, /zh\/note-5\/index.html">中文版<\/a>/);
   assert.doesNotMatch(page, /第五篇的译文/);
+  assert.match(page, /data-post-path="\/blog\/2025\/note-5\/"\s+data-translation-path="\/blog\/zh\/note-5\/"/);
+  assert.doesNotMatch(page, /data-post-title=/);
+}
+for (const prefix of ['2025', 'zh']) {
+  const page = read('blog/' + prefix + '/note-5/index.html');
+  assert.match(page, /data-post-path="\/blog\/2025\/note-5\/"\s+data-translation-path="\/blog\/zh\/note-5\/"\s+data-post-title="Layout test 5 · /);
 }
 assert.match(blog, /Selected Notes[^]*?note-4\/index.html[^]*?All Posts/);
 assert.match(blog, /1 min read/);
 assert.match(blog, /中文摘要与标签显示测试/);
 assert.doesNotMatch(blog, /No posts yet/);
 const note = read('blog/2025/note-4/index.html');
+assert.match(note, /data-post-path="\/blog\/2025\/note-4\/"/);
+assert.doesNotMatch(note, /data-translation-path=/);
 assert.match(note, /lang="zh-CN"/);
 assert.match(note, /Older · Layout test 3/);
 assert.match(note, /Newer · Layout test 5/);

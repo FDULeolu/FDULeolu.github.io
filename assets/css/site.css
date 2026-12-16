@@ -104,6 +104,9 @@ footer {
   border-top: 1px solid var(--rule);
 }
 
+footer #visits { color: inherit; white-space: nowrap; }
+footer > a { margin-left: auto; }
+
 /* Blog archive, recent writing and long-form notes */
 .empty-blog { color: var(--muted); margin-top: 1rem; }
 body:has(.empty-blog) { min-height: 100svh; display: flex; flex-direction: column; }

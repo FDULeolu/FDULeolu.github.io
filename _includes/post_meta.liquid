@@ -4,7 +4,7 @@
   <time datetime="{{ include.post.date | date_to_xmlschema }}">{{ include.post.date | date: '%Y-%m-%d' }}</time>
   · {% if include.post.lang == "zh-CN" %}约 {{ minutes }} 分钟{% else %}{{ minutes }} min read{% endif %}
   {% assign prefix = include.archive | remove: 'index.html' | append: '../' %}
-  {% include language_link.liquid post=include.post prefix=prefix %}
+  {% include post_details.liquid post=include.post prefix=prefix %}
   {% if include.post.tags.size > 0 %}· {% endif %}
   {% for tag in include.post.tags %}
     <a href="{{ include.archive }}?tag={{ tag | url_encode }}">#{{ tag | escape }}</a>
